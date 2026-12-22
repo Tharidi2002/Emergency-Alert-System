@@ -1,0 +1,26 @@
+import type { NextFunction, Request, Response } from 'express';
+import { createIncident } from './incident.service';
+import { validateIncident } from './incident.validation';
+
+// TEMPORARY: the TEST_civilian account. Replace with the logged-in user when login is ready.
+const TEST_USER_ID = 1;
+
+export async function submitIncident(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = validateIncident(request.body);
+  if (!result.valid) {
+    response.status(400).json({ error: 'Please check the form.', details: result.errors });
+    return;
+  }
+
+  try {
+    const id = await createIncident(result.incident, TEST_USER_ID);
+    response.status(201).json({ id, message: 'Incident report submitted.' });
+  } catch (error) {
+    // Pass the error to the team's shared errorHandler.
+    next(error);
+  }
+}
