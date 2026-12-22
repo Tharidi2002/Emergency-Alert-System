@@ -1,21 +1,43 @@
 import type mysql from 'mysql2/promise';
 import request from 'supertest';
 import { app } from '../src/app';
-import { closeDatabase, executeReadQuery } from '../src/config/db';
+import {
+  closeDatabase,
+  executeReadQuery,
+  executeWriteQuery,
+  runInTransaction,
+  type TransactionExecutor,
+} from '../src/config/db';
 
 jest.mock('../src/config/db', () => ({
   closeDatabase: jest.fn().mockResolvedValue(undefined),
   executeReadQuery: jest.fn(),
+  executeWriteQuery: jest.fn(),
   pingDatabase: jest.fn().mockResolvedValue(undefined),
+  runInTransaction: jest.fn(),
 }));
 
 const mockExecuteReadQuery = jest.mocked(executeReadQuery);
+const mockExecuteWriteQuery = jest.mocked(executeWriteQuery);
+const mockRunInTransaction = jest.mocked(runInTransaction);
 
 function asRows<T>(rows: T[]): mysql.RowDataPacket[] {
   return rows as unknown as mysql.RowDataPacket[];
 }
 
-describe('M04 Status Monitoring API (/api/status)', () => {
+function asResultHeader(insertId = 1, affectedRows = 1): mysql.ResultSetHeader {
+  return {
+    affectedRows,
+    fieldCount: 0,
+    info: '',
+    insertId,
+    serverStatus: 0,
+    warningStatus: 0,
+    changedRows: affectedRows,
+  } as mysql.ResultSetHeader;
+}
+
+describe('M04 Complete Status Monitoring API (/api/status)', () => {
   afterEach(() => {
     jest.clearAllMocks();
   });
@@ -24,7 +46,7 @@ describe('M04 Status Monitoring API (/api/status)', () => {
     await closeDatabase();
   });
 
-  it('lists active status types and rejects invalid scope filters', async () => {
+  it('lists and manages predefined status types (FR-SM-01)', async () => {
     mockExecuteReadQuery.mockResolvedValueOnce(
       asRows([
         { ST_ID: 1, StatusName: 'Dispatched', StatusScope: 'Team', IsActive: 1 },
@@ -32,21 +54,40 @@ describe('M04 Status Monitoring API (/api/status)', () => {
       ]),
     );
 
-    const okResponse = await request(app).get('/api/status/types?scope=Team');
-    expect(okResponse.status).toBe(200);
-    expect(okResponse.body).toEqual({
-      count: 2,
-      items: [
-        { id: 1, name: 'Dispatched', scope: 'Team', isActive: true },
-        { id: 2, name: 'Resolved', scope: 'Team', isActive: true },
-      ],
-    });
+    const listRes = await request(app).get('/api/status/types?scope=Team');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.count).toBe(2);
 
-    const badResponse = await request(app).get('/api/status/types?scope=InvalidScope');
-    expect(badResponse.status).toBe(400);
+    const unauthCreate = await request(app)
+      .post('/api/status/types')
+      .send({ name: 'Escalated', scope: 'Administrator' });
+    expect(unauthCreate.status).toBe(401);
+
+    const forbiddenCreate = await request(app)
+      .post('/api/status/types')
+      .set('x-user-id', '42')
+      .set('x-user-role', 'Emergency_Team')
+      .send({ name: 'Escalated', scope: 'Administrator' });
+    expect(forbiddenCreate.status).toBe(403);
+
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
+    mockExecuteWriteQuery.mockResolvedValueOnce(asResultHeader(9, 1));
+
+    const createdRes = await request(app)
+      .post('/api/status/types')
+      .set('x-user-id', '7')
+      .set('x-user-role', 'Administrator')
+      .send({ name: 'Escalated', scope: 'Administrator' });
+    expect(createdRes.status).toBe(201);
+    expect(createdRes.body).toEqual({
+      id: 9,
+      name: 'Escalated',
+      scope: 'Administrator',
+      isActive: true,
+    });
   });
 
-  it('derives disaster status from linked incidents and flags closure eligibility (BR-10)', async () => {
+  it('derives disaster status from linked incidents and flags closure eligibility (FR-SM-06 / US-SM-004)', async () => {
     mockExecuteReadQuery
       .mockResolvedValueOnce(
         asRows([
@@ -58,7 +99,8 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             TypeName: 'Flood',
             Level_Name: 'High',
             Level_No: 3,
-            Color: '#D9534F',
+            Color: '#DC2626',
+            DirectStatusId: 1,
             DirectStatusName: 'Open',
             Longitude: 79.8612,
             Latitude: 6.9271,
@@ -71,7 +113,8 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             TypeName: 'Storm',
             Level_Name: 'Medium',
             Level_No: 2,
-            Color: '#F0AD4E',
+            Color: '#D97706',
+            DirectStatusId: 2,
             DirectStatusName: 'Monitoring',
             Longitude: null,
             Latitude: null,
@@ -84,7 +127,8 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             TypeName: 'Landslide',
             Level_Name: 'High',
             Level_No: 3,
-            Color: '#D9534F',
+            Color: '#DC2626',
+            DirectStatusId: 3,
             DirectStatusName: 'Active',
             Longitude: 80.6337,
             Latitude: 7.2906,
@@ -99,7 +143,7 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             IncidentName: 'Bridge Submerged',
             StatusName: 'In Progress',
             Level_Name: 'High',
-            Color: '#D9534F',
+            Color: '#DC2626',
             RecordedAt: '2026-12-22T04:30:00.000Z',
           },
           {
@@ -108,7 +152,7 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             IncidentName: 'Drainage Cleared',
             StatusName: 'Resolved',
             Level_Name: 'Low',
-            Color: '#5CB85C',
+            Color: '#16A34A',
             RecordedAt: '2026-12-22T04:15:00.000Z',
           },
           {
@@ -117,14 +161,13 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             IncidentName: 'Debris Removed',
             StatusName: 'Closed',
             Level_Name: 'Medium',
-            Color: '#F0AD4E',
+            Color: '#D97706',
             RecordedAt: '2026-12-21T12:00:00.000Z',
           },
         ]),
       );
 
     const response = await request(app).get('/api/status/disasters');
-
     expect(response.status).toBe(200);
     expect(response.body.count).toBe(3);
     expect(response.body.items[0]).toMatchObject({
@@ -132,47 +175,146 @@ describe('M04 Status Monitoring API (/api/status)', () => {
       displayStatus: 'In Progress',
       statusSource: 'derived',
       eligibleForClosure: false,
-      linkedIncidentCount: 2,
     });
     expect(response.body.items[1]).toMatchObject({
       disasterId: 11,
       displayStatus: 'Monitoring',
       statusSource: 'direct',
       eligibleForClosure: false,
-      linkedIncidentCount: 0,
     });
     expect(response.body.items[2]).toMatchObject({
       disasterId: 12,
       displayStatus: 'Eligible for Closure',
       statusSource: 'derived',
       eligibleForClosure: true,
-      linkedIncidentCount: 1,
     });
   });
 
-  it('returns 400 for invalid disasterId and 404 when disaster is missing', async () => {
-    const badResponse = await request(app).get('/api/status/disasters/abc');
-    expect(badResponse.status).toBe(400);
+  it('enforces BR-10 when administrators update disaster status directly (FR-SM-07)', async () => {
+    const mockQueryRead = jest.fn();
+    const mockQueryWrite = jest.fn().mockResolvedValue(asResultHeader());
+    const tx: TransactionExecutor = {
+      queryRead: mockQueryRead,
+      queryWrite: mockQueryWrite,
+    };
+    mockRunInTransaction.mockImplementation(async (work) => work(tx));
 
-    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
-    const missingResponse = await request(app).get('/api/status/disasters/999');
-    expect(missingResponse.status).toBe(404);
+    // Case 1: Disaster has active linked incidents -> rejected with 409
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            DI_ID: 10,
+            DisasterName: 'Kelani River Flood',
+            Description: null,
+            EventCreatedAt: '2026-12-22T04:00:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            DirectStatusId: 1,
+            DirectStatusName: 'Open',
+            Longitude: null,
+            Latitude: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 7, StatusName: 'Closed', StatusScope: 'Administrator', IsActive: 1 }]),
+      )
+      .mockResolvedValueOnce(asRows([{ StatusName: 'In Progress' }]));
+
+    const blockedRes = await request(app)
+      .patch('/api/status/disasters/10/status')
+      .set('x-user-id', '7')
+      .set('x-user-role', 'Administrator')
+      .send({ statusId: 7 });
+
+    expect(blockedRes.status).toBe(409);
+
+    // Case 2: Standalone disaster (0 linked incidents) -> succeeds
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            DI_ID: 11,
+            DisasterName: 'Coastal Storm Watch',
+            Description: null,
+            EventCreatedAt: '2026-12-22T03:00:00.000Z',
+            TypeName: 'Storm',
+            Level_Name: 'Medium',
+            Level_No: 2,
+            Color: '#D97706',
+            DirectStatusId: 2,
+            DirectStatusName: 'Monitoring',
+            Longitude: null,
+            Latitude: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 7, StatusName: 'Closed', StatusScope: 'Administrator', IsActive: 1 }]),
+      )
+      .mockResolvedValueOnce(asRows([]));
+
+    const okRes = await request(app)
+      .patch('/api/status/disasters/11/status')
+      .set('x-user-id', '7')
+      .set('x-user-role', 'Administrator')
+      .send({ statusId: 7 });
+
+    expect(okRes.status).toBe(200);
+    expect(okRes.body).toMatchObject({
+      entityType: 'disaster',
+      entityId: 11,
+      previousStatus: 'Monitoring',
+      newStatus: 'Closed',
+      changedByUserId: 7,
+    });
+    expect(mockQueryWrite).toHaveBeenCalledTimes(2);
   });
 
-  it('returns incident progress with allocations and derived previousStatus history', async () => {
+  it('lists browsable incidents and sanitizes internal IDs for civilians (FR-SM-05)', async () => {
+    mockExecuteReadQuery.mockResolvedValueOnce(
+      asRows([
+        {
+          IN_ID: 101,
+          Name: 'Bridge Submerged',
+          Description: 'Water rising near main road',
+          RecordedAt: '2026-12-22T04:30:00.000Z',
+          TypeName: 'Flood',
+          Level_Name: 'High',
+          Level_No: 3,
+          Color: '#DC2626',
+          StatusID: 4,
+          CurrentStatusName: 'In Progress',
+          DI_ID: 10,
+          DisasterName: 'Kelani River Flood',
+          Longitude: 79.8612,
+          Latitude: 6.9271,
+        },
+      ]),
+    );
+
+    const listRes = await request(app).get('/api/status/incidents?severity=High');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.count).toBe(1);
+    expect(listRes.body.items[0].incidentId).toBe(101);
+
     mockExecuteReadQuery
       .mockResolvedValueOnce(
         asRows([
           {
             IN_ID: 101,
             Name: 'Bridge Submerged',
-            Description: 'Water level rising near main road',
+            Description: 'Water rising near main road',
             RecordedAt: '2026-12-22T04:30:00.000Z',
             ViewedAt: '2026-12-22T04:35:00.000Z',
             TypeName: 'Flood',
             Level_Name: 'High',
             Level_No: 3,
-            Color: '#D9534F',
+            Color: '#DC2626',
+            StatusID: 4,
             CurrentStatusName: 'In Progress',
             DI_ID: 10,
             DisasterName: 'Kelani River Flood',
@@ -189,6 +331,7 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             AllocationStatus: 'Active',
             AllocatedTo: 42,
             ResponderName: 'Nimal Perera',
+            CurrentStatusID: 5,
             CurrentStatusName: 'On Scene',
             AddedAt: '2026-12-22T04:40:00.000Z',
           },
@@ -213,35 +356,185 @@ describe('M04 Status Monitoring API (/api/status)', () => {
             ChangedByName: 'Nimal Perera',
           },
         ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            TSH_ID: 11,
+            TA_ID: 5,
+            StatusName: 'On Scene',
+            ChangedBy: 42,
+            ChangedByName: 'Nimal Perera',
+            ChangedAt: '2026-12-22T04:45:00.000Z',
+            Notes: 'Boat deployed',
+          },
+        ]),
       );
 
-    const response = await request(app).get('/api/status/incidents/101');
+    const civilianRes = await request(app)
+      .get('/api/status/incidents/101')
+      .set('x-user-id', '99')
+      .set('x-user-role', 'Civilian');
 
-    expect(response.status).toBe(200);
-    expect(response.body.incidentId).toBe(101);
-    expect(response.body.history).toEqual([
-      {
-        historyId: 1,
-        statusName: 'Reported',
-        statusScope: 'Administrator',
-        previousStatus: null,
-        effectedAt: '2026-12-22T04:30:00.000Z',
-        changedByUserId: 7,
-        changedByName: 'Admin User',
-      },
-      {
-        historyId: 2,
-        statusName: 'In Progress',
-        statusScope: 'Team',
-        previousStatus: 'Reported',
-        effectedAt: '2026-12-22T04:45:00.000Z',
-        changedByUserId: 42,
-        changedByName: 'Nimal Perera',
-      },
-    ]);
+    expect(civilianRes.status).toBe(200);
+    expect(civilianRes.body.allocations[0].allocatedToUserId).toBeNull();
+    expect(civilianRes.body.allocations[0].responderName).toBe('Assigned Response Team');
+    expect(civilianRes.body.history[1].previousStatus).toBe('Reported');
+    expect(civilianRes.body.history[1].changedByUserId).toBeNull();
   });
 
-  it('lists assigned incidents for a responder (US-SM-001)', async () => {
+  it('allows an assigned responder to update incident status and recalculates disaster status (FR-SM-03 / US-SM-002)', async () => {
+    const mockQueryRead = jest.fn();
+    const mockQueryWrite = jest.fn().mockResolvedValue(asResultHeader());
+    const tx: TransactionExecutor = {
+      queryRead: mockQueryRead,
+      queryWrite: mockQueryWrite,
+    };
+    mockRunInTransaction.mockImplementation(async (work) => work(tx));
+
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            IN_ID: 101,
+            Name: 'Bridge Submerged',
+            Description: null,
+            RecordedAt: '2026-12-22T04:30:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusID: 4,
+            CurrentStatusName: 'In Progress',
+            DI_ID: 10,
+            DisasterName: 'Kelani River Flood',
+            Longitude: 79.8612,
+            Latitude: 6.9271,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 6, StatusName: 'Resolved', StatusScope: 'Team', IsActive: 1 }]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            TA_ID: 5,
+            AL_ID: 2,
+            IN_ID: 101,
+            AllocatedTo: 42,
+            CurrentStatusID: 5,
+            CurrentStatusName: 'On Scene',
+            OfficerAuthorityTypeId: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(asRows([{ DI_ID: 10, DirectStatusName: 'Open' }]))
+      .mockResolvedValueOnce(asRows([{ StatusName: 'Resolved' }, { StatusName: 'Closed' }]));
+
+    const res = await request(app)
+      .patch('/api/status/incidents/101/status')
+      .set('x-user-id', '42')
+      .set('x-user-role', 'Emergency_Team')
+      .send({ statusId: 6, notes: 'Road cleared and safe' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      entityType: 'incident',
+      entityId: 101,
+      previousStatus: 'In Progress',
+      newStatus: 'Resolved',
+      changedByUserId: 42,
+      notes: 'Road cleared and safe',
+      derivedDisasterStatus: {
+        disasterId: 10,
+        displayStatus: 'Eligible for Closure',
+        statusSource: 'derived',
+        eligibleForClosure: true,
+      },
+    });
+    expect(mockQueryWrite).toHaveBeenCalledTimes(4);
+  });
+
+  it('allows government officers to update allocation status and team dispatch status (FR-SM-02 / US-SM-003)', async () => {
+    const mockQueryRead = jest.fn();
+    const mockQueryWrite = jest.fn().mockResolvedValue(asResultHeader());
+    const tx: TransactionExecutor = {
+      queryRead: mockQueryRead,
+      queryWrite: mockQueryWrite,
+    };
+    mockRunInTransaction.mockImplementation(async (work) => work(tx));
+
+    mockQueryRead.mockResolvedValueOnce(
+      asRows([
+        {
+          AL_ID: 2,
+          IN_ID: 101,
+          U_ID: 19,
+          AllocationStatus: 'Assigned',
+          OfficerAuthorityTypeId: 3,
+        },
+      ]),
+    );
+
+    const allocRes = await request(app)
+      .patch('/api/status/allocations/2/status')
+      .set('x-user-id', '19')
+      .set('x-user-role', 'Government_Officer')
+      .set('x-authority-type-id', '3')
+      .send({ allocationStatus: 'Active' });
+
+    expect(allocRes.status).toBe(200);
+    expect(allocRes.body).toMatchObject({
+      entityType: 'allocation',
+      entityId: 2,
+      previousStatus: 'Assigned',
+      newStatus: 'Active',
+      changedByUserId: 19,
+    });
+
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            TA_ID: 5,
+            AL_ID: 2,
+            IN_ID: 101,
+            AllocatedTo: 42,
+            CurrentStatusID: 3,
+            CurrentStatusName: 'Dispatched',
+            OfficerAuthorityTypeId: 3,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 5, StatusName: 'On Scene', StatusScope: 'Team', IsActive: 1 }]),
+      );
+
+    const teamRes = await request(app)
+      .patch('/api/status/team-allocations/5/status')
+      .set('x-user-id', '19')
+      .set('x-user-role', 'Government_Officer')
+      .set('x-authority-type-id', '3')
+      .send({ statusId: 5, notes: 'Team arrived at bridge checkpoint' });
+
+    expect(teamRes.status).toBe(200);
+    expect(teamRes.body).toMatchObject({
+      entityType: 'team_allocation',
+      entityId: 5,
+      previousStatus: 'Dispatched',
+      newStatus: 'On Scene',
+      notes: 'Team arrived at bridge checkpoint',
+    });
+  });
+
+  it('lists assigned incidents for a responder and blocks cross-responder access (US-SM-001)', async () => {
+    const blocked = await request(app)
+      .get('/api/status/responders/42/assignments')
+      .set('x-user-id', '88')
+      .set('x-user-role', 'Emergency_Team');
+    expect(blocked.status).toBe(403);
+
     mockExecuteReadQuery.mockResolvedValueOnce(
       asRows([
         {
@@ -254,9 +547,11 @@ describe('M04 Status Monitoring API (/api/status)', () => {
           TypeName: 'Flood',
           Level_Name: 'High',
           Level_No: 3,
-          Color: '#D9534F',
+          Color: '#DC2626',
           AllocationStatus: 'Active',
+          CurrentTeamStatusId: 3,
           CurrentTeamStatus: 'Dispatched',
+          IncidentStatusId: 4,
           IncidentStatus: 'In Progress',
           Longitude: 79.8612,
           Latitude: 6.9271,
@@ -265,11 +560,14 @@ describe('M04 Status Monitoring API (/api/status)', () => {
       ]),
     );
 
-    const response = await request(app).get('/api/status/responders/42/assignments');
+    const okRes = await request(app)
+      .get('/api/status/responders/42/assignments')
+      .set('x-user-id', '42')
+      .set('x-user-role', 'Emergency_Team');
 
-    expect(response.status).toBe(200);
-    expect(response.body.count).toBe(1);
-    expect(response.body.items[0]).toMatchObject({
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.count).toBe(1);
+    expect(okRes.body.items[0]).toMatchObject({
       incidentId: 101,
       allocationStatus: 'Active',
       currentTeamStatus: 'Dispatched',

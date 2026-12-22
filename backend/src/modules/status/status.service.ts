@@ -1,114 +1,32 @@
 import type mysql from 'mysql2/promise';
-import { executeReadQuery } from '../../config/db';
+import {
+  executeReadQuery,
+  executeWriteQuery,
+  runInTransaction,
+  type SqlParam,
+  type TransactionExecutor,
+} from '../../config/db';
+import type { ActorContext } from '../../middlewares/roleContext';
 import { HttpError } from '../../utils/httpError';
-
-export type StatusScope = 'Administrator' | 'Authorities' | 'Team';
-
-export interface StatusTypeItem {
-  id: number;
-  name: string;
-  scope: StatusScope;
-  isActive: boolean;
-}
-
-export interface Coordinates {
-  longitude: number;
-  latitude: number;
-}
-
-export interface DerivedStatusResult {
-  displayStatus: string;
-  source: 'derived' | 'direct';
-  eligibleForClosure: boolean;
-}
-
-export interface DisasterIncidentSummary {
-  incidentId: number;
-  name: string;
-  status: string;
-  severityLevel: string;
-  severityColor: string | null;
-  recordedAt: string;
-}
-
-export interface DisasterStatusOverview {
-  disasterId: number;
-  disasterName: string;
-  description: string | null;
-  disasterType: string;
-  severityLevel: string;
-  severityNo: number;
-  severityColor: string | null;
-  location: Coordinates | null;
-  eventCreatedAt: string;
-  directStatus: string | null;
-  displayStatus: string;
-  statusSource: 'derived' | 'direct';
-  eligibleForClosure: boolean;
-  linkedIncidentCount: number;
-}
-
-export interface DisasterStatusDetail extends DisasterStatusOverview {
-  incidents: DisasterIncidentSummary[];
-}
-
-export interface IncidentHistoryItem {
-  historyId: number;
-  statusName: string;
-  statusScope: StatusScope;
-  previousStatus: string | null;
-  effectedAt: string;
-  changedByUserId: number;
-  changedByName: string | null;
-}
-
-export interface IncidentAllocationItem {
-  teamAllocationId: number;
-  allocationId: number;
-  allocationStatus: string;
-  allocatedToUserId: number;
-  responderName: string | null;
-  currentTeamStatus: string;
-  addedAt: string;
-}
-
-export interface IncidentProgressDetail {
-  incidentId: number;
-  name: string;
-  description: string | null;
-  disasterType: string;
-  severityLevel: string;
-  severityNo: number;
-  severityColor: string | null;
-  currentStatus: string;
-  location: Coordinates | null;
-  recordedAt: string;
-  viewedAt: string | null;
-  linkedDisaster: {
-    disasterId: number;
-    disasterName: string;
-  } | null;
-  allocations: IncidentAllocationItem[];
-  history: IncidentHistoryItem[];
-}
-
-export interface ResponderAssignmentItem {
-  teamAllocationId: number;
-  allocationId: number;
-  incidentId: number;
-  incidentName: string;
-  description: string | null;
-  disasterType: string;
-  severityLevel: string;
-  severityNo: number;
-  severityColor: string | null;
-  allocationStatus: string;
-  currentTeamStatus: string;
-  incidentStatus: string;
-  location: Coordinates | null;
-  recordedAt: string;
-  assignedAt: string;
-}
+import type {
+  AllocationStatusValue,
+  AuthorityAllocationItem,
+  Coordinates,
+  DerivedStatusResult,
+  DisasterFilterOptions,
+  DisasterHistoryItem,
+  DisasterStatusDetail,
+  DisasterStatusOverview,
+  IncidentFilterOptions,
+  IncidentHistoryItem,
+  IncidentListItem,
+  IncidentProgressDetail,
+  ResponderAssignmentItem,
+  StatusScope,
+  StatusTypeItem,
+  StatusUpdateResult,
+  TeamStatusHistoryItem,
+} from './status.types';
 
 interface StatusTypeRow extends mysql.RowDataPacket {
   ST_ID: number;
@@ -126,6 +44,7 @@ interface DisasterRow extends mysql.RowDataPacket {
   Level_Name: string;
   Level_No: number;
   Color: string | null;
+  DirectStatusId: number | null;
   DirectStatusName: string | null;
   Longitude: number | null;
   Latitude: number | null;
@@ -141,21 +60,34 @@ interface DisasterIncidentRow extends mysql.RowDataPacket {
   RecordedAt: Date | string;
 }
 
-interface IncidentDetailRow extends mysql.RowDataPacket {
+interface DisasterHistoryRow extends mysql.RowDataPacket {
+  DSH_ID: number;
+  StatusName: string;
+  StatusScope: StatusScope;
+  EffectedAt: Date | string;
+  ChangedBy: number;
+  ChangedByName: string | null;
+}
+
+interface IncidentListRow extends mysql.RowDataPacket {
   IN_ID: number;
   Name: string;
   Description: string | null;
   RecordedAt: Date | string;
-  ViewedAt: Date | string | null;
   TypeName: string;
   Level_Name: string;
   Level_No: number;
   Color: string | null;
+  StatusID: number;
   CurrentStatusName: string;
   DI_ID: number | null;
   DisasterName: string | null;
   Longitude: number | null;
   Latitude: number | null;
+}
+
+interface IncidentDetailRow extends IncidentListRow {
+  ViewedAt: Date | string | null;
 }
 
 interface IncidentHistoryRow extends mysql.RowDataPacket {
@@ -170,11 +102,22 @@ interface IncidentHistoryRow extends mysql.RowDataPacket {
 interface IncidentAllocationRow extends mysql.RowDataPacket {
   TA_ID: number;
   AL_ID: number;
-  AllocationStatus: string;
+  AllocationStatus: AllocationStatusValue;
   AllocatedTo: number;
   ResponderName: string | null;
+  CurrentStatusID: number;
   CurrentStatusName: string;
   AddedAt: Date | string;
+}
+
+interface TeamStatusHistoryRow extends mysql.RowDataPacket {
+  TSH_ID: number;
+  TA_ID: number;
+  StatusName: string;
+  ChangedBy: number;
+  ChangedByName: string | null;
+  ChangedAt: Date | string;
+  Notes: string | null;
 }
 
 interface ResponderAssignmentRow extends mysql.RowDataPacket {
@@ -188,12 +131,61 @@ interface ResponderAssignmentRow extends mysql.RowDataPacket {
   Level_Name: string;
   Level_No: number;
   Color: string | null;
-  AllocationStatus: string;
+  AllocationStatus: AllocationStatusValue;
+  CurrentTeamStatusId: number;
   CurrentTeamStatus: string;
+  IncidentStatusId: number;
   IncidentStatus: string;
   Longitude: number | null;
   Latitude: number | null;
   AddedAt: Date | string;
+}
+
+interface AuthorityAllocationRow extends mysql.RowDataPacket {
+  AL_ID: number;
+  IN_ID: number;
+  IncidentName: string;
+  TypeName: string;
+  Level_Name: string;
+  Color: string | null;
+  IncidentStatus: string;
+  AuthorityUserId: number;
+  AuthorityOfficerName: string | null;
+  AllocationStatus: AllocationStatusValue;
+  AllocationAddedAt: Date | string;
+  TA_ID: number | null;
+  AllocatedTo: number | null;
+  ResponderName: string | null;
+  CurrentTeamStatusId: number | null;
+  CurrentTeamStatus: string | null;
+  TeamAddedAt: Date | string | null;
+}
+
+interface AllocationLookupRow extends mysql.RowDataPacket {
+  AL_ID: number;
+  IN_ID: number;
+  U_ID: number;
+  AllocationStatus: AllocationStatusValue;
+  OfficerAuthorityTypeId: number | null;
+}
+
+interface TeamAllocationLookupRow extends mysql.RowDataPacket {
+  TA_ID: number;
+  AL_ID: number;
+  IN_ID: number;
+  AllocatedTo: number;
+  CurrentStatusID: number;
+  CurrentStatusName: string;
+  OfficerAuthorityTypeId: number | null;
+}
+
+interface ParentDisasterLookupRow extends mysql.RowDataPacket {
+  DI_ID: number;
+  DirectStatusName: string | null;
+}
+
+interface StatusNameRow extends mysql.RowDataPacket {
+  StatusName: string;
 }
 
 const CLOSED_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled', 'rejected']);
@@ -236,6 +228,16 @@ function cleanName(value: string | null): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+export function isClosedStatusName(statusName: string): boolean {
+  return CLOSED_STATUS_NAMES.has(statusName.trim().toLowerCase());
+}
+
+/**
+ * Applies BR-10 / FR-SM-06 / US-SM-004:
+ * - If a disaster has no linked active incidents, display its direct StatusID.
+ * - If it has linked active incidents, derive its displayed status using priority rules.
+ * - If every linked incident is closed/resolved, mark the disaster eligible for closure.
+ */
 export function deriveDisasterStatus(
   directStatusName: string | null,
   incidentStatusNames: string[],
@@ -281,18 +283,58 @@ export function deriveDisasterStatus(
   };
 }
 
-export async function listStatusTypes(scope?: StatusScope): Promise<StatusTypeItem[]> {
-  const sql = scope
-    ? `SELECT ST_ID, StatusName, StatusScope, IsActive
-       FROM status_types
-       WHERE IsActive = 1 AND StatusScope = ?
-       ORDER BY StatusScope ASC, StatusName ASC`
-    : `SELECT ST_ID, StatusName, StatusScope, IsActive
-       FROM status_types
-       WHERE IsActive = 1
-       ORDER BY StatusScope ASC, StatusName ASC`;
+async function resolveActiveStatusType(
+  tx: TransactionExecutor,
+  statusId: number,
+  allowedScopes?: ReadonlyArray<StatusScope>,
+): Promise<StatusTypeItem> {
+  const rows = await tx.queryRead<StatusTypeRow[]>(
+    `SELECT ST_ID, StatusName, StatusScope, IsActive
+     FROM status_types
+     WHERE ST_ID = ?`,
+    [statusId],
+  );
+  const status = rows[0];
+  if (!status || status.IsActive !== 1) {
+    throw new HttpError(400, `Active status type ${statusId} was not found.`);
+  }
+  if (allowedScopes && !allowedScopes.includes(status.StatusScope)) {
+    throw new HttpError(
+      400,
+      `Status "${status.StatusName}" has scope ${status.StatusScope}; expected ${allowedScopes.join(' or ')}.`,
+    );
+  }
+  return {
+    id: Number(status.ST_ID),
+    name: status.StatusName,
+    scope: status.StatusScope,
+    isActive: status.IsActive === 1,
+  };
+}
 
-  const rows = await executeReadQuery<StatusTypeRow[]>(sql, scope ? [scope] : []);
+export async function listStatusTypes(
+  scope?: StatusScope,
+  includeInactive = false,
+): Promise<StatusTypeItem[]> {
+  const conditions: string[] = [];
+  const params: SqlParam[] = [];
+
+  if (!includeInactive) {
+    conditions.push('IsActive = 1');
+  }
+  if (scope) {
+    conditions.push('StatusScope = ?');
+    params.push(scope);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const rows = await executeReadQuery<StatusTypeRow[]>(
+    `SELECT ST_ID, StatusName, StatusScope, IsActive
+     FROM status_types
+     ${whereClause}
+     ORDER BY StatusScope ASC, StatusName ASC`,
+    params,
+  );
 
   return rows.map((row) => ({
     id: Number(row.ST_ID),
@@ -302,7 +344,74 @@ export async function listStatusTypes(scope?: StatusScope): Promise<StatusTypeIt
   }));
 }
 
-export async function listDisasterStatuses(): Promise<DisasterStatusOverview[]> {
+export async function createStatusType(input: {
+  name: string;
+  scope: StatusScope;
+  isActive?: boolean;
+}): Promise<StatusTypeItem> {
+  const trimmedName = input.name.trim();
+  const isActive = input.isActive ?? true;
+
+  const existing = await executeReadQuery<StatusTypeRow[]>(
+    `SELECT ST_ID, StatusName, StatusScope, IsActive
+     FROM status_types
+     WHERE StatusScope = ? AND LOWER(StatusName) = LOWER(?)`,
+    [input.scope, trimmedName],
+  );
+  if (existing.length > 0) {
+    throw new HttpError(
+      409,
+      `Status "${trimmedName}" already exists under scope ${input.scope}.`,
+    );
+  }
+
+  const result = await executeWriteQuery(
+    `INSERT INTO status_types (StatusName, StatusScope, IsActive)
+     VALUES (?, ?, ?)`,
+    [trimmedName, input.scope, isActive ? 1 : 0],
+  );
+
+  return {
+    id: Number(result.insertId),
+    name: trimmedName,
+    scope: input.scope,
+    isActive,
+  };
+}
+
+export async function updateStatusTypeState(
+  statusId: number,
+  isActive: boolean,
+): Promise<StatusTypeItem> {
+  const existing = await executeReadQuery<StatusTypeRow[]>(
+    `SELECT ST_ID, StatusName, StatusScope, IsActive
+     FROM status_types
+     WHERE ST_ID = ?`,
+    [statusId],
+  );
+  const current = existing[0];
+  if (!current) {
+    throw new HttpError(404, `Status type ${statusId} not found.`);
+  }
+
+  await executeWriteQuery(
+    `UPDATE status_types
+     SET IsActive = ?
+     WHERE ST_ID = ?`,
+    [isActive ? 1 : 0, statusId],
+  );
+
+  return {
+    id: Number(current.ST_ID),
+    name: current.StatusName,
+    scope: current.StatusScope,
+    isActive,
+  };
+}
+
+export async function listDisasterStatuses(
+  filters: DisasterFilterOptions = {},
+): Promise<DisasterStatusOverview[]> {
   const disasters = await executeReadQuery<DisasterRow[]>(
     `SELECT
        d.DI_ID,
@@ -313,6 +422,7 @@ export async function listDisasterStatuses(): Promise<DisasterStatusOverview[]> 
        sl.Level_Name,
        sl.Level_No,
        sl.Color,
+       d.StatusID AS DirectStatusId,
        st.StatusName AS DirectStatusName,
        ST_X(d.Location) AS Longitude,
        ST_Y(d.Location) AS Latitude
@@ -352,7 +462,7 @@ export async function listDisasterStatuses(): Promise<DisasterStatusOverview[]> 
     statusesByDisaster.set(disasterId, list);
   }
 
-  return disasters.map((disaster) => {
+  const mapped = disasters.map((disaster) => {
     const disasterId = Number(disaster.DI_ID);
     const incidentStatuses = statusesByDisaster.get(disasterId) ?? [];
     const derived = deriveDisasterStatus(disaster.DirectStatusName, incidentStatuses);
@@ -367,6 +477,7 @@ export async function listDisasterStatuses(): Promise<DisasterStatusOverview[]> 
       severityColor: disaster.Color,
       location: toCoordinates(disaster.Longitude, disaster.Latitude),
       eventCreatedAt: formatDate(disaster.EventCreatedAt),
+      directStatusId: disaster.DirectStatusId !== null ? Number(disaster.DirectStatusId) : null,
       directStatus: disaster.DirectStatusName,
       displayStatus: derived.displayStatus,
       statusSource: derived.source,
@@ -374,6 +485,59 @@ export async function listDisasterStatuses(): Promise<DisasterStatusOverview[]> 
       linkedIncidentCount: incidentStatuses.length,
     };
   });
+
+  const searchNeedle = filters.search?.trim().toLowerCase();
+  const severityNeedle = filters.severity?.trim().toLowerCase();
+
+  return mapped.filter((item) => {
+    if (searchNeedle) {
+      const haystack = `${item.disasterName} ${item.disasterType} ${item.description ?? ''} ${item.displayStatus}`.toLowerCase();
+      if (!haystack.includes(searchNeedle)) {
+        return false;
+      }
+    }
+    if (severityNeedle && item.severityLevel.toLowerCase() !== severityNeedle) {
+      return false;
+    }
+    if (filters.statusSource && item.statusSource !== filters.statusSource) {
+      return false;
+    }
+    if (
+      filters.eligibleForClosure !== undefined &&
+      item.eligibleForClosure !== filters.eligibleForClosure
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+async function getDisasterStatusHistory(disasterId: number): Promise<DisasterHistoryItem[]> {
+  const rows = await executeReadQuery<DisasterHistoryRow[]>(
+    `SELECT
+       ds.DSH_ID,
+       st.StatusName,
+       st.StatusScope,
+       ds.EffectedAt,
+       ds.ChangedBy,
+       TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ChangedByName
+     FROM disaster_status ds
+     INNER JOIN status_types st ON ds.ST_ID = st.ST_ID
+     LEFT JOIN user_info ui ON ds.ChangedBy = ui.U_ID
+     WHERE ds.DI_ID = ?
+     ORDER BY ds.EffectedAt ASC, ds.DSH_ID ASC`,
+    [disasterId],
+  );
+
+  return rows.map((row, index) => ({
+    historyId: Number(row.DSH_ID),
+    statusName: row.StatusName,
+    statusScope: row.StatusScope,
+    previousStatus: index === 0 ? null : (rows[index - 1]?.StatusName ?? null),
+    effectedAt: formatDate(row.EffectedAt),
+    changedByUserId: Number(row.ChangedBy),
+    changedByName: cleanName(row.ChangedByName),
+  }));
 }
 
 export async function getDisasterStatusById(disasterId: number): Promise<DisasterStatusDetail> {
@@ -387,6 +551,7 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
        sl.Level_Name,
        sl.Level_No,
        sl.Color,
+       d.StatusID AS DirectStatusId,
        st.StatusName AS DirectStatusName,
        ST_X(d.Location) AS Longitude,
        ST_Y(d.Location) AS Latitude
@@ -403,23 +568,26 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
     throw new HttpError(404, `Disaster ${disasterId} not found.`);
   }
 
-  const incidentRows = await executeReadQuery<DisasterIncidentRow[]>(
-    `SELECT
-       di.DI_ID,
-       i.IN_ID,
-       i.Name AS IncidentName,
-       st.StatusName,
-       sl.Level_Name,
-       sl.Color,
-       i.RecordedAt
-     FROM disaster_incidents di
-     INNER JOIN incidents i ON di.IN_ID = i.IN_ID
-     INNER JOIN status_types st ON i.StatusID = st.ST_ID
-     INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
-     WHERE di.DI_ID = ? AND i.IsDeleted = 0
-     ORDER BY i.RecordedAt DESC`,
-    [disasterId],
-  );
+  const [incidentRows, history] = await Promise.all([
+    executeReadQuery<DisasterIncidentRow[]>(
+      `SELECT
+         di.DI_ID,
+         i.IN_ID,
+         i.Name AS IncidentName,
+         st.StatusName,
+         sl.Level_Name,
+         sl.Color,
+         i.RecordedAt
+       FROM disaster_incidents di
+       INNER JOIN incidents i ON di.IN_ID = i.IN_ID
+       INNER JOIN status_types st ON i.StatusID = st.ST_ID
+       INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
+       WHERE di.DI_ID = ? AND i.IsDeleted = 0
+       ORDER BY i.RecordedAt DESC`,
+      [disasterId],
+    ),
+    getDisasterStatusHistory(disasterId),
+  ]);
 
   const derived = deriveDisasterStatus(
     disaster.DirectStatusName,
@@ -436,6 +604,7 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
     severityColor: disaster.Color,
     location: toCoordinates(disaster.Longitude, disaster.Latitude),
     eventCreatedAt: formatDate(disaster.EventCreatedAt),
+    directStatusId: disaster.DirectStatusId !== null ? Number(disaster.DirectStatusId) : null,
     directStatus: disaster.DirectStatusName,
     displayStatus: derived.displayStatus,
     statusSource: derived.source,
@@ -449,10 +618,184 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
       severityColor: row.Color,
       recordedAt: formatDate(row.RecordedAt),
     })),
+    history,
   };
 }
 
-async function getIncidentStatusHistory(incidentId: number): Promise<IncidentHistoryItem[]> {
+/**
+ * FR-SM-07 & US-SM-004:
+ * Administrators can update a disaster's status directly when it has no associated incidents,
+ * or close it once all associated incidents are closed (eligibleForClosure === true).
+ */
+export async function updateDisasterStatus(
+  disasterId: number,
+  statusId: number,
+  actor: ActorContext,
+): Promise<StatusUpdateResult> {
+  return runInTransaction(async (tx) => {
+    const disasterRows = await tx.queryRead<DisasterRow[]>(
+      `SELECT
+         d.DI_ID,
+         d.DisasterName,
+         d.Description,
+         d.EventCreatedAt,
+         dt.TypeName,
+         sl.Level_Name,
+         sl.Level_No,
+         sl.Color,
+         d.StatusID AS DirectStatusId,
+         st.StatusName AS DirectStatusName,
+         ST_X(d.Location) AS Longitude,
+         ST_Y(d.Location) AS Latitude
+       FROM disasters d
+       INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
+       INNER JOIN severity_levels sl ON d.SL_ID = sl.SL_ID
+       LEFT JOIN status_types st ON d.StatusID = st.ST_ID
+       WHERE d.DI_ID = ?`,
+      [disasterId],
+    );
+    const disaster = disasterRows[0];
+    if (!disaster) {
+      throw new HttpError(404, `Disaster ${disasterId} not found.`);
+    }
+
+    const targetStatus = await resolveActiveStatusType(tx, statusId, ['Administrator']);
+
+    const linkedIncidentRows = await tx.queryRead<StatusNameRow[]>(
+      `SELECT st.StatusName
+       FROM disaster_incidents di
+       INNER JOIN incidents i ON di.IN_ID = i.IN_ID
+       INNER JOIN status_types st ON i.StatusID = st.ST_ID
+       WHERE di.DI_ID = ? AND i.IsDeleted = 0`,
+      [disasterId],
+    );
+
+    const linkedStatuses = linkedIncidentRows.map((row) => row.StatusName);
+    const currentDerived = deriveDisasterStatus(disaster.DirectStatusName, linkedStatuses);
+
+    if (linkedStatuses.length > 0) {
+      if (!currentDerived.eligibleForClosure) {
+        throw new HttpError(
+          409,
+          'Disaster status is derived from active associated incidents (BR-10) and cannot be overridden directly until all incidents are closed.',
+        );
+      }
+      if (!isClosedStatusName(targetStatus.name)) {
+        throw new HttpError(
+          409,
+          'All associated incidents are closed. Only a closure status (e.g. Closed or Resolved) can be applied.',
+        );
+      }
+    }
+
+    await tx.queryWrite(
+      `UPDATE disasters
+       SET StatusID = ?
+       WHERE DI_ID = ?`,
+      [targetStatus.id, disasterId],
+    );
+
+    await tx.queryWrite(
+      `INSERT INTO disaster_status (DI_ID, ST_ID, ChangedBy)
+       VALUES (?, ?, ?)`,
+      [disasterId, targetStatus.id, actor.userId],
+    );
+
+    return {
+      entityType: 'disaster',
+      entityId: disasterId,
+      previousStatus: disaster.DirectStatusName ?? currentDerived.displayStatus,
+      newStatus: targetStatus.name,
+      changedByUserId: actor.userId,
+      changedAt: new Date().toISOString(),
+    };
+  });
+}
+
+export async function listIncidents(
+  filters: IncidentFilterOptions = {},
+): Promise<IncidentListItem[]> {
+  const conditions: string[] = ['i.IsDeleted = 0'];
+  const params: SqlParam[] = [];
+
+  if (filters.disasterId !== undefined) {
+    conditions.push('di.DI_ID = ?');
+    params.push(filters.disasterId);
+  }
+
+  const rows = await executeReadQuery<IncidentListRow[]>(
+    `SELECT
+       i.IN_ID,
+       i.Name,
+       i.Description,
+       i.RecordedAt,
+       dt.TypeName,
+       sl.Level_Name,
+       sl.Level_No,
+       sl.Color,
+       i.StatusID,
+       st.StatusName AS CurrentStatusName,
+       di.DI_ID,
+       d.DisasterName,
+       ST_X(i.Location) AS Longitude,
+       ST_Y(i.Location) AS Latitude
+     FROM incidents i
+     INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
+     INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
+     INNER JOIN status_types st ON i.StatusID = st.ST_ID
+     LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
+     LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY i.RecordedAt DESC`,
+    params,
+  );
+
+  const searchNeedle = filters.search?.trim().toLowerCase();
+  const severityNeedle = filters.severity?.trim().toLowerCase();
+  const statusNeedle = filters.status?.trim().toLowerCase();
+
+  return rows
+    .map((row) => ({
+      incidentId: Number(row.IN_ID),
+      name: row.Name,
+      description: row.Description,
+      disasterType: row.TypeName,
+      severityLevel: row.Level_Name,
+      severityNo: Number(row.Level_No),
+      severityColor: row.Color,
+      currentStatusId: Number(row.StatusID),
+      currentStatus: row.CurrentStatusName,
+      location: toCoordinates(row.Longitude, row.Latitude),
+      recordedAt: formatDate(row.RecordedAt),
+      linkedDisaster:
+        row.DI_ID !== null && row.DisasterName !== null
+          ? {
+              disasterId: Number(row.DI_ID),
+              disasterName: row.DisasterName,
+            }
+          : null,
+    }))
+    .filter((item) => {
+      if (searchNeedle) {
+        const haystack = `${item.name} ${item.disasterType} ${item.description ?? ''} ${item.linkedDisaster?.disasterName ?? ''}`.toLowerCase();
+        if (!haystack.includes(searchNeedle)) {
+          return false;
+        }
+      }
+      if (severityNeedle && item.severityLevel.toLowerCase() !== severityNeedle) {
+        return false;
+      }
+      if (statusNeedle && item.currentStatus.toLowerCase() !== statusNeedle) {
+        return false;
+      }
+      return true;
+    });
+}
+
+async function getIncidentStatusHistory(
+  incidentId: number,
+  hideInternalUserIds: boolean,
+): Promise<IncidentHistoryItem[]> {
   const rows = await executeReadQuery<IncidentHistoryRow[]>(
     `SELECT
        ist.ISH_ID,
@@ -475,12 +818,59 @@ async function getIncidentStatusHistory(incidentId: number): Promise<IncidentHis
     statusScope: row.StatusScope,
     previousStatus: index === 0 ? null : (rows[index - 1]?.StatusName ?? null),
     effectedAt: formatDate(row.EffectedAt),
-    changedByUserId: Number(row.ChangedBy),
-    changedByName: cleanName(row.ChangedByName),
+    changedByUserId: hideInternalUserIds ? null : Number(row.ChangedBy),
+    changedByName: hideInternalUserIds ? row.StatusScope : cleanName(row.ChangedByName),
   }));
 }
 
-export async function getIncidentProgressById(incidentId: number): Promise<IncidentProgressDetail> {
+async function getIncidentTeamStatusHistory(
+  incidentId: number,
+  hideInternalUserIds: boolean,
+): Promise<TeamStatusHistoryItem[]> {
+  const rows = await executeReadQuery<TeamStatusHistoryRow[]>(
+    `SELECT
+       tsh.TSH_ID,
+       tsh.TA_ID,
+       st.StatusName,
+       tsh.ChangedBy,
+       TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ChangedByName,
+       tsh.ChangedAt,
+       tsh.Notes
+     FROM team_allocation_status_history tsh
+     INNER JOIN team_allocation ta ON tsh.TA_ID = ta.TA_ID
+     INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
+     INNER JOIN status_types st ON tsh.ST_ID = st.ST_ID
+     LEFT JOIN user_info ui ON tsh.ChangedBy = ui.U_ID
+     WHERE ia.IN_ID = ?
+     ORDER BY tsh.TA_ID ASC, tsh.ChangedAt ASC, tsh.TSH_ID ASC`,
+    [incidentId],
+  );
+
+  const lastStatusByTeam = new Map<number, string>();
+  return rows.map((row) => {
+    const teamAllocationId = Number(row.TA_ID);
+    const previousStatus = lastStatusByTeam.get(teamAllocationId) ?? null;
+    lastStatusByTeam.set(teamAllocationId, row.StatusName);
+
+    return {
+      historyId: Number(row.TSH_ID),
+      teamAllocationId,
+      statusName: row.StatusName,
+      previousStatus,
+      changedByUserId: hideInternalUserIds ? null : Number(row.ChangedBy),
+      changedByName: hideInternalUserIds ? 'Response Team' : cleanName(row.ChangedByName),
+      changedAt: formatDate(row.ChangedAt),
+      notes: hideInternalUserIds ? null : row.Notes,
+    };
+  });
+}
+
+export async function getIncidentProgressById(
+  incidentId: number,
+  actor?: ActorContext,
+): Promise<IncidentProgressDetail> {
+  const isCivilian = actor?.role === 'Civilian';
+
   const rows = await executeReadQuery<IncidentDetailRow[]>(
     `SELECT
        i.IN_ID,
@@ -492,6 +882,7 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
        sl.Level_Name,
        sl.Level_No,
        sl.Color,
+       i.StatusID,
        st.StatusName AS CurrentStatusName,
        di.DI_ID,
        d.DisasterName,
@@ -512,7 +903,7 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
     throw new HttpError(404, `Incident ${incidentId} not found.`);
   }
 
-  const [allocations, history] = await Promise.all([
+  const [allocations, history, teamHistory] = await Promise.all([
     executeReadQuery<IncidentAllocationRow[]>(
       `SELECT
          ta.TA_ID,
@@ -520,6 +911,7 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
          ia.AllocationStatus,
          ta.AllocatedTo,
          TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ResponderName,
+         ta.CurrentStatusID,
          st.StatusName AS CurrentStatusName,
          ta.AddedAt
        FROM incident_allocation ia
@@ -530,7 +922,8 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
        ORDER BY ta.AddedAt DESC`,
       [incidentId],
     ),
-    getIncidentStatusHistory(incidentId),
+    getIncidentStatusHistory(incidentId, isCivilian),
+    getIncidentTeamStatusHistory(incidentId, isCivilian),
   ]);
 
   return {
@@ -541,6 +934,7 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
     severityLevel: incident.Level_Name,
     severityNo: Number(incident.Level_No),
     severityColor: incident.Color,
+    currentStatusId: Number(incident.StatusID),
     currentStatus: incident.CurrentStatusName,
     location: toCoordinates(incident.Longitude, incident.Latitude),
     recordedAt: formatDate(incident.RecordedAt),
@@ -556,16 +950,167 @@ export async function getIncidentProgressById(incidentId: number): Promise<Incid
       teamAllocationId: Number(row.TA_ID),
       allocationId: Number(row.AL_ID),
       allocationStatus: row.AllocationStatus,
-      allocatedToUserId: Number(row.AllocatedTo),
-      responderName: cleanName(row.ResponderName),
+      allocatedToUserId: isCivilian ? null : Number(row.AllocatedTo),
+      responderName: isCivilian ? 'Assigned Response Team' : cleanName(row.ResponderName),
+      currentTeamStatusId: Number(row.CurrentStatusID),
       currentTeamStatus: row.CurrentStatusName,
       addedAt: formatDate(row.AddedAt),
     })),
     history,
+    teamHistory,
   };
 }
 
-export async function listResponderAssignments(userId: number): Promise<ResponderAssignmentItem[]> {
+/**
+ * FR-SM-03, FR-SM-04, US-SM-002 & US-SM-004:
+ * Emergency responders (assigned to the incident) or administrators update operational status.
+ * Atomically updates incidents.StatusID, appends to incident_status, optionally logs team notes,
+ * and recalculates the parent disaster's derived status.
+ */
+export async function updateIncidentOperationalStatus(
+  incidentId: number,
+  input: { statusId: number; notes?: string },
+  actor: ActorContext,
+): Promise<StatusUpdateResult> {
+  return runInTransaction(async (tx) => {
+    const incidentRows = await tx.queryRead<IncidentListRow[]>(
+      `SELECT
+         i.IN_ID,
+         i.Name,
+         i.Description,
+         i.RecordedAt,
+         dt.TypeName,
+         sl.Level_Name,
+         sl.Level_No,
+         sl.Color,
+         i.StatusID,
+         st.StatusName AS CurrentStatusName,
+         di.DI_ID,
+         d.DisasterName,
+         ST_X(i.Location) AS Longitude,
+         ST_Y(i.Location) AS Latitude
+       FROM incidents i
+       INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
+       INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
+       INNER JOIN status_types st ON i.StatusID = st.ST_ID
+       LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
+       LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
+       WHERE i.IN_ID = ? AND i.IsDeleted = 0`,
+      [incidentId],
+    );
+    const incident = incidentRows[0];
+    if (!incident) {
+      throw new HttpError(404, `Incident ${incidentId} not found.`);
+    }
+
+    const allowedScopes: ReadonlyArray<StatusScope> =
+      actor.role === 'Emergency_Team' ? ['Team'] : ['Team', 'Authorities', 'Administrator'];
+    const targetStatus = await resolveActiveStatusType(tx, input.statusId, allowedScopes);
+
+    let matchedTeamAllocationId: number | null = null;
+    if (actor.role === 'Emergency_Team') {
+      const assignmentRows = await tx.queryRead<TeamAllocationLookupRow[]>(
+        `SELECT
+           ta.TA_ID,
+           ta.AL_ID,
+           ia.IN_ID,
+           ta.AllocatedTo,
+           ta.CurrentStatusID,
+           st.StatusName AS CurrentStatusName,
+           NULL AS OfficerAuthorityTypeId
+         FROM team_allocation ta
+         INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
+         INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
+         WHERE ia.IN_ID = ? AND ta.AllocatedTo = ?`,
+        [incidentId, actor.userId],
+      );
+      const assignment = assignmentRows[0];
+      if (!assignment) {
+        throw new HttpError(
+          403,
+          'Responders can only update operational status for incidents assigned to their team.',
+        );
+      }
+      matchedTeamAllocationId = Number(assignment.TA_ID);
+    }
+
+    await tx.queryWrite(
+      `UPDATE incidents
+       SET StatusID = ?
+       WHERE IN_ID = ? AND IsDeleted = 0`,
+      [targetStatus.id, incidentId],
+    );
+
+    await tx.queryWrite(
+      `INSERT INTO incident_status (IN_ID, ST_ID, ChangedBy)
+       VALUES (?, ?, ?)`,
+      [incidentId, targetStatus.id, actor.userId],
+    );
+
+    if (matchedTeamAllocationId !== null) {
+      await tx.queryWrite(
+        `UPDATE team_allocation
+         SET CurrentStatusID = ?
+         WHERE TA_ID = ?`,
+        [targetStatus.id, matchedTeamAllocationId],
+      );
+      await tx.queryWrite(
+        `INSERT INTO team_allocation_status_history (TA_ID, ST_ID, ChangedBy, Notes)
+         VALUES (?, ?, ?, ?)`,
+        [matchedTeamAllocationId, targetStatus.id, actor.userId, input.notes?.trim() || null],
+      );
+    }
+
+    let derivedDisasterStatus: StatusUpdateResult['derivedDisasterStatus'] = null;
+    if (incident.DI_ID !== null) {
+      const parentRows = await tx.queryRead<ParentDisasterLookupRow[]>(
+        `SELECT d.DI_ID, st.StatusName AS DirectStatusName
+         FROM disasters d
+         LEFT JOIN status_types st ON d.StatusID = st.ST_ID
+         WHERE d.DI_ID = ?`,
+        [incident.DI_ID],
+      );
+      const siblingRows = await tx.queryRead<StatusNameRow[]>(
+        `SELECT st.StatusName
+         FROM disaster_incidents di
+         INNER JOIN incidents i ON di.IN_ID = i.IN_ID
+         INNER JOIN status_types st ON i.StatusID = st.ST_ID
+         WHERE di.DI_ID = ? AND i.IsDeleted = 0`,
+        [incident.DI_ID],
+      );
+      const derived = deriveDisasterStatus(
+        parentRows[0]?.DirectStatusName ?? null,
+        siblingRows.map((row) => row.StatusName),
+      );
+      derivedDisasterStatus = {
+        disasterId: Number(incident.DI_ID),
+        displayStatus: derived.displayStatus,
+        statusSource: derived.source,
+        eligibleForClosure: derived.eligibleForClosure,
+      };
+    }
+
+    return {
+      entityType: 'incident',
+      entityId: incidentId,
+      previousStatus: incident.CurrentStatusName,
+      newStatus: targetStatus.name,
+      changedByUserId: actor.userId,
+      changedAt: new Date().toISOString(),
+      notes: input.notes?.trim() || null,
+      derivedDisasterStatus,
+    };
+  });
+}
+
+export async function listResponderAssignments(
+  userId: number,
+  actor?: ActorContext,
+): Promise<ResponderAssignmentItem[]> {
+  if (actor && actor.role === 'Emergency_Team' && actor.userId !== userId) {
+    throw new HttpError(403, 'Responders can only view assignments belonging to their own team.');
+  }
+
   const rows = await executeReadQuery<ResponderAssignmentRow[]>(
     `SELECT
        ta.TA_ID,
@@ -579,7 +1124,9 @@ export async function listResponderAssignments(userId: number): Promise<Responde
        sl.Level_No,
        sl.Color,
        ia.AllocationStatus,
+       ta.CurrentStatusID AS CurrentTeamStatusId,
        tst.StatusName AS CurrentTeamStatus,
+       i.StatusID AS IncidentStatusId,
        ist.StatusName AS IncidentStatus,
        ST_X(i.Location) AS Longitude,
        ST_Y(i.Location) AS Latitude,
@@ -607,10 +1154,252 @@ export async function listResponderAssignments(userId: number): Promise<Responde
     severityNo: Number(row.Level_No),
     severityColor: row.Color,
     allocationStatus: row.AllocationStatus,
+    currentTeamStatusId: Number(row.CurrentTeamStatusId),
     currentTeamStatus: row.CurrentTeamStatus,
+    incidentStatusId: Number(row.IncidentStatusId),
     incidentStatus: row.IncidentStatus,
     location: toCoordinates(row.Longitude, row.Latitude),
     recordedAt: formatDate(row.RecordedAt),
     assignedAt: formatDate(row.AddedAt),
   }));
+}
+
+export async function listAuthorityAllocations(
+  actor: ActorContext,
+  incidentId?: number,
+): Promise<AuthorityAllocationItem[]> {
+  const conditions: string[] = ['i.IsDeleted = 0'];
+  const params: SqlParam[] = [];
+
+  if (incidentId !== undefined) {
+    conditions.push('ia.IN_ID = ?');
+    params.push(incidentId);
+  }
+  if (actor.role === 'Government_Officer') {
+    if (actor.authorityTypeId !== undefined) {
+      conditions.push('(ia.U_ID = ? OR officer_ui.AuthorityTypeID = ?)');
+      params.push(actor.userId, actor.authorityTypeId);
+    } else {
+      conditions.push('ia.U_ID = ?');
+      params.push(actor.userId);
+    }
+  }
+
+  const rows = await executeReadQuery<AuthorityAllocationRow[]>(
+    `SELECT
+       ia.AL_ID,
+       i.IN_ID,
+       i.Name AS IncidentName,
+       dt.TypeName,
+       sl.Level_Name,
+       sl.Color,
+       ist.StatusName AS IncidentStatus,
+       ia.U_ID AS AuthorityUserId,
+       TRIM(CONCAT_WS(' ', officer_ui.F_Name, officer_ui.M_Name, officer_ui.L_Name)) AS AuthorityOfficerName,
+       ia.AllocationStatus,
+       ia.AddedAt AS AllocationAddedAt,
+       ta.TA_ID,
+       ta.AllocatedTo,
+       TRIM(CONCAT_WS(' ', team_ui.F_Name, team_ui.M_Name, team_ui.L_Name)) AS ResponderName,
+       ta.CurrentStatusID AS CurrentTeamStatusId,
+       tst.StatusName AS CurrentTeamStatus,
+       ta.AddedAt AS TeamAddedAt
+     FROM incident_allocation ia
+     INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
+     INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
+     INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
+     INNER JOIN status_types ist ON i.StatusID = ist.ST_ID
+     LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
+     LEFT JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID
+     LEFT JOIN status_types tst ON ta.CurrentStatusID = tst.ST_ID
+     LEFT JOIN user_info team_ui ON ta.AllocatedTo = team_ui.U_ID
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY ia.AddedAt DESC, ta.AddedAt DESC`,
+    params,
+  );
+
+  const grouped = new Map<number, AuthorityAllocationItem>();
+  for (const row of rows) {
+    const allocationId = Number(row.AL_ID);
+    let item = grouped.get(allocationId);
+    if (!item) {
+      item = {
+        allocationId,
+        incidentId: Number(row.IN_ID),
+        incidentName: row.IncidentName,
+        disasterType: row.TypeName,
+        severityLevel: row.Level_Name,
+        severityColor: row.Color,
+        incidentStatus: row.IncidentStatus,
+        authorityUserId: Number(row.AuthorityUserId),
+        authorityOfficerName: cleanName(row.AuthorityOfficerName),
+        allocationStatus: row.AllocationStatus,
+        addedAt: formatDate(row.AllocationAddedAt),
+        teams: [],
+      };
+      grouped.set(allocationId, item);
+    }
+
+    if (
+      row.TA_ID !== null &&
+      row.AllocatedTo !== null &&
+      row.CurrentTeamStatusId !== null &&
+      row.CurrentTeamStatus !== null &&
+      row.TeamAddedAt !== null
+    ) {
+      item.teams.push({
+        teamAllocationId: Number(row.TA_ID),
+        allocatedToUserId: Number(row.AllocatedTo),
+        responderName: cleanName(row.ResponderName),
+        currentTeamStatusId: Number(row.CurrentTeamStatusId),
+        currentTeamStatus: row.CurrentTeamStatus,
+        addedAt: formatDate(row.TeamAddedAt),
+      });
+    }
+  }
+
+  return Array.from(grouped.values());
+}
+
+/**
+ * FR-SM-02 & US-SM-003:
+ * Government Officers (within their authority) or Administrators update allocation status.
+ */
+export async function updateAllocationStatus(
+  allocationId: number,
+  allocationStatus: AllocationStatusValue,
+  actor: ActorContext,
+): Promise<StatusUpdateResult> {
+  return runInTransaction(async (tx) => {
+    const rows = await tx.queryRead<AllocationLookupRow[]>(
+      `SELECT
+         ia.AL_ID,
+         ia.IN_ID,
+         ia.U_ID,
+         ia.AllocationStatus,
+         ui.AuthorityTypeID AS OfficerAuthorityTypeId
+       FROM incident_allocation ia
+       LEFT JOIN user_info ui ON ia.U_ID = ui.U_ID
+       WHERE ia.AL_ID = ?`,
+      [allocationId],
+    );
+    const allocation = rows[0];
+    if (!allocation) {
+      throw new HttpError(404, `Allocation ${allocationId} not found.`);
+    }
+
+    if (actor.role === 'Government_Officer') {
+      const sameOfficer = Number(allocation.U_ID) === actor.userId;
+      const sameAuthority =
+        actor.authorityTypeId !== undefined &&
+        allocation.OfficerAuthorityTypeId !== null &&
+        Number(allocation.OfficerAuthorityTypeId) === actor.authorityTypeId;
+      if (!sameOfficer && !sameAuthority) {
+        throw new HttpError(
+          403,
+          'Government officers can only update allocation statuses belonging to their own authority.',
+        );
+      }
+    }
+
+    await tx.queryWrite(
+      `UPDATE incident_allocation
+       SET AllocationStatus = ?
+       WHERE AL_ID = ?`,
+      [allocationStatus, allocationId],
+    );
+
+    return {
+      entityType: 'allocation',
+      entityId: allocationId,
+      previousStatus: allocation.AllocationStatus,
+      newStatus: allocationStatus,
+      changedByUserId: actor.userId,
+      changedAt: new Date().toISOString(),
+    };
+  });
+}
+
+/**
+ * FR-SM-02, FR-SM-03, FR-SM-04, US-SM-002 & US-SM-003:
+ * Updates a response team assignment's operational/dispatch status and logs history with notes.
+ */
+export async function updateTeamAllocationStatus(
+  teamAllocationId: number,
+  input: { statusId: number; notes?: string },
+  actor: ActorContext,
+): Promise<StatusUpdateResult> {
+  return runInTransaction(async (tx) => {
+    const rows = await tx.queryRead<TeamAllocationLookupRow[]>(
+      `SELECT
+         ta.TA_ID,
+         ta.AL_ID,
+         ia.IN_ID,
+         ta.AllocatedTo,
+         ta.CurrentStatusID,
+         st.StatusName AS CurrentStatusName,
+         officer_ui.AuthorityTypeID AS OfficerAuthorityTypeId
+       FROM team_allocation ta
+       INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
+       INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
+       LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
+       WHERE ta.TA_ID = ?`,
+      [teamAllocationId],
+    );
+    const teamAllocation = rows[0];
+    if (!teamAllocation) {
+      throw new HttpError(404, `Team allocation ${teamAllocationId} not found.`);
+    }
+
+    if (actor.role === 'Emergency_Team' && Number(teamAllocation.AllocatedTo) !== actor.userId) {
+      throw new HttpError(
+        403,
+        'Responders can only update status for their own team assignments.',
+      );
+    }
+
+    if (
+      actor.role === 'Government_Officer' &&
+      actor.authorityTypeId !== undefined &&
+      teamAllocation.OfficerAuthorityTypeId !== null &&
+      Number(teamAllocation.OfficerAuthorityTypeId) !== actor.authorityTypeId
+    ) {
+      throw new HttpError(
+        403,
+        'Government officers can only update team assignments within their own authority.',
+      );
+    }
+
+    const allowedScopes: ReadonlyArray<StatusScope> =
+      actor.role === 'Emergency_Team'
+        ? ['Team']
+        : actor.role === 'Government_Officer'
+          ? ['Authorities', 'Team']
+          : ['Administrator', 'Authorities', 'Team'];
+
+    const targetStatus = await resolveActiveStatusType(tx, input.statusId, allowedScopes);
+
+    await tx.queryWrite(
+      `UPDATE team_allocation
+       SET CurrentStatusID = ?
+       WHERE TA_ID = ?`,
+      [targetStatus.id, teamAllocationId],
+    );
+
+    await tx.queryWrite(
+      `INSERT INTO team_allocation_status_history (TA_ID, ST_ID, ChangedBy, Notes)
+       VALUES (?, ?, ?, ?)`,
+      [teamAllocationId, targetStatus.id, actor.userId, input.notes?.trim() || null],
+    );
+
+    return {
+      entityType: 'team_allocation',
+      entityId: teamAllocationId,
+      previousStatus: teamAllocation.CurrentStatusName,
+      newStatus: targetStatus.name,
+      changedByUserId: actor.userId,
+      changedAt: new Date().toISOString(),
+      notes: input.notes?.trim() || null,
+    };
+  });
 }

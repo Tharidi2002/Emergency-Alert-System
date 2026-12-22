@@ -1,5 +1,16 @@
 export type StatusScope = 'Administrator' | 'Authorities' | 'Team';
 
+export type UserRole = 'Administrator' | 'Civilian' | 'Government_Officer' | 'Emergency_Team';
+
+export type AllocationStatusValue = 'Assigned' | 'Accepted' | 'Active' | 'Released' | 'Cancelled';
+
+export interface ActorSession {
+  userId: number;
+  role: UserRole;
+  displayName: string;
+  authorityTypeId?: number;
+}
+
 export interface StatusTypeItem {
   id: number;
   name: string;
@@ -26,6 +37,16 @@ export interface DisasterIncidentSummary {
   recordedAt: string;
 }
 
+export interface DisasterHistoryItem {
+  historyId: number;
+  statusName: string;
+  statusScope: StatusScope;
+  previousStatus: string | null;
+  effectedAt: string;
+  changedByUserId: number;
+  changedByName: string | null;
+}
+
 export interface DisasterStatusOverview {
   disasterId: number;
   disasterName: string;
@@ -36,6 +57,7 @@ export interface DisasterStatusOverview {
   severityColor: string | null;
   location: Coordinates | null;
   eventCreatedAt: string;
+  directStatusId: number | null;
   directStatus: string | null;
   displayStatus: string;
   statusSource: 'derived' | 'direct';
@@ -50,6 +72,30 @@ export interface DisasterStatusesResponse {
 
 export interface DisasterStatusDetail extends DisasterStatusOverview {
   incidents: DisasterIncidentSummary[];
+  history: DisasterHistoryItem[];
+}
+
+export interface IncidentListItem {
+  incidentId: number;
+  name: string;
+  description: string | null;
+  disasterType: string;
+  severityLevel: string;
+  severityNo: number;
+  severityColor: string | null;
+  currentStatusId: number;
+  currentStatus: string;
+  location: Coordinates | null;
+  recordedAt: string;
+  linkedDisaster: {
+    disasterId: number;
+    disasterName: string;
+  } | null;
+}
+
+export interface IncidentListResponse {
+  count: number;
+  items: IncidentListItem[];
 }
 
 export interface IncidentHistoryItem {
@@ -58,16 +104,28 @@ export interface IncidentHistoryItem {
   statusScope: StatusScope;
   previousStatus: string | null;
   effectedAt: string;
-  changedByUserId: number;
+  changedByUserId: number | null;
   changedByName: string | null;
+}
+
+export interface TeamStatusHistoryItem {
+  historyId: number;
+  teamAllocationId: number;
+  statusName: string;
+  previousStatus: string | null;
+  changedByUserId: number | null;
+  changedByName: string | null;
+  changedAt: string;
+  notes: string | null;
 }
 
 export interface IncidentAllocationItem {
   teamAllocationId: number;
   allocationId: number;
-  allocationStatus: string;
-  allocatedToUserId: number;
+  allocationStatus: AllocationStatusValue;
+  allocatedToUserId: number | null;
   responderName: string | null;
+  currentTeamStatusId: number;
   currentTeamStatus: string;
   addedAt: string;
 }
@@ -80,6 +138,7 @@ export interface IncidentProgressDetail {
   severityLevel: string;
   severityNo: number;
   severityColor: string | null;
+  currentStatusId: number;
   currentStatus: string;
   location: Coordinates | null;
   recordedAt: string;
@@ -90,6 +149,7 @@ export interface IncidentProgressDetail {
   } | null;
   allocations: IncidentAllocationItem[];
   history: IncidentHistoryItem[];
+  teamHistory: TeamStatusHistoryItem[];
 }
 
 export interface ResponderAssignmentItem {
@@ -102,8 +162,10 @@ export interface ResponderAssignmentItem {
   severityLevel: string;
   severityNo: number;
   severityColor: string | null;
-  allocationStatus: string;
+  allocationStatus: AllocationStatusValue;
+  currentTeamStatusId: number;
   currentTeamStatus: string;
+  incidentStatusId: number;
   incidentStatus: string;
   location: Coordinates | null;
   recordedAt: string;
@@ -113,4 +175,47 @@ export interface ResponderAssignmentItem {
 export interface ResponderAssignmentsResponse {
   count: number;
   items: ResponderAssignmentItem[];
+}
+
+export interface AuthorityAllocationItem {
+  allocationId: number;
+  incidentId: number;
+  incidentName: string;
+  disasterType: string;
+  severityLevel: string;
+  severityColor: string | null;
+  incidentStatus: string;
+  authorityUserId: number;
+  authorityOfficerName: string | null;
+  allocationStatus: AllocationStatusValue;
+  addedAt: string;
+  teams: Array<{
+    teamAllocationId: number;
+    allocatedToUserId: number;
+    responderName: string | null;
+    currentTeamStatusId: number;
+    currentTeamStatus: string;
+    addedAt: string;
+  }>;
+}
+
+export interface AuthorityAllocationsResponse {
+  count: number;
+  items: AuthorityAllocationItem[];
+}
+
+export interface StatusUpdateResult {
+  entityType: 'disaster' | 'incident' | 'allocation' | 'team_allocation';
+  entityId: number;
+  previousStatus: string | null;
+  newStatus: string;
+  changedByUserId: number;
+  changedAt: string;
+  notes?: string | null;
+  derivedDisasterStatus?: {
+    disasterId: number;
+    displayStatus: string;
+    statusSource: 'derived' | 'direct';
+    eligibleForClosure: boolean;
+  } | null;
 }

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,34 +9,58 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { RoleSelectorBar } from '../components/RoleSelectorBar';
+import { StatusBadge } from '../components/StatusBadge';
 import {
-  SAMPLE_DISASTER_DETAILS,
-  SAMPLE_DISASTERS,
-  SAMPLE_INCIDENT_PROGRESS,
-  SAMPLE_RESPONDER_ASSIGNMENTS,
-  SAMPLE_STATUS_TYPES,
+  computeSampleDerivedStatus,
+  createInitialSampleState,
+  extractSampleIncidentList,
+  extractSampleResponderAssignments,
+  ROLE_PRESETS,
+  type SampleStatusState,
 } from '../constants/sampleStatusData';
 import {
+  createStatusType,
+  getAuthorityAllocations,
   getDisasterStatusById,
   getDisasterStatuses,
   getIncidentProgress,
+  getIncidents,
   getResponderAssignments,
   getStatusTypes,
+  updateAllocationStatus,
+  updateDisasterStatus,
+  updateIncidentStatus,
+  updateStatusTypeState,
+  updateTeamAllocationStatus,
 } from '../services/api';
 import type {
+  ActorSession,
+  AllocationStatusValue,
+  AuthorityAllocationItem,
   Coordinates,
   DisasterStatusDetail,
   DisasterStatusOverview,
+  IncidentListItem,
   IncidentProgressDetail,
   ResponderAssignmentItem,
   StatusScope,
   StatusTypeItem,
 } from '../types/status';
 
-type MonitorTab = 'disasters' | 'incident' | 'responder' | 'catalog';
+type MonitorTab = 'disasters' | 'incidents' | 'allocations' | 'responder' | 'catalog';
 type ScopeFilter = 'All' | StatusScope;
+type SeverityFilter = 'All' | 'High' | 'Medium' | 'Low';
 
 const SCOPE_OPTIONS: ReadonlyArray<ScopeFilter> = ['All', 'Administrator', 'Authorities', 'Team'];
+const SEVERITY_OPTIONS: ReadonlyArray<SeverityFilter> = ['All', 'High', 'Medium', 'Low'];
+const ALLOCATION_STATUS_OPTIONS: ReadonlyArray<AllocationStatusValue> = [
+  'Assigned',
+  'Accepted',
+  'Active',
+  'Released',
+  'Cancelled',
+];
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError(error)) {
@@ -66,83 +90,189 @@ function formatCoordinates(location: Coordinates | null): string {
   return `${location.latitude.toFixed(4)}, ${location.longitude.toFixed(4)}`;
 }
 
-function parsePositiveInteger(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+$/.test(trimmed)) {
-    return null;
+function getAllowedTabsForRole(role: ActorSession['role']): ReadonlyArray<{ id: MonitorTab; label: string }> {
+  switch (role) {
+    case 'Civilian':
+      return [
+        { id: 'disasters', label: 'Disasters' },
+        { id: 'incidents', label: 'Incident Progress' },
+      ];
+    case 'Emergency_Team':
+      return [
+        { id: 'responder', label: 'My Assignments' },
+        { id: 'incidents', label: 'Incidents' },
+        { id: 'disasters', label: 'Disasters' },
+      ];
+    case 'Government_Officer':
+      return [
+        { id: 'allocations', label: 'Allocations' },
+        { id: 'disasters', label: 'Disasters' },
+        { id: 'incidents', label: 'Incidents' },
+        { id: 'catalog', label: 'Catalog' },
+      ];
+    case 'Administrator':
+      return [
+        { id: 'disasters', label: 'Disasters' },
+        { id: 'incidents', label: 'Incidents' },
+        { id: 'allocations', label: 'Allocations' },
+        { id: 'responder', label: 'Responder View' },
+        { id: 'catalog', label: 'Status Catalog' },
+      ];
   }
-  const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 export function StatusMonitoringScreen(): React.JSX.Element {
+  const [activeActor, setActiveActor] = useState<ActorSession>(ROLE_PRESETS[0]);
   const [activeTab, setActiveTab] = useState<MonitorTab>('disasters');
   const [previewMode, setPreviewMode] = useState(false);
+  const [sampleState, setSampleState] = useState<SampleStatusState>(() => createInitialSampleState());
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(
+    null,
+  );
 
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('All');
+
+  // Disasters state
   const [disasters, setDisasters] = useState<DisasterStatusOverview[]>([]);
   const [disastersLoading, setDisastersLoading] = useState(true);
   const [disastersError, setDisastersError] = useState<string | null>(null);
-
   const [selectedDisaster, setSelectedDisaster] = useState<DisasterStatusDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const [selectedDisasterStatusId, setSelectedDisasterStatusId] = useState<number | null>(null);
 
-  const [incidentIdInput, setIncidentIdInput] = useState('');
-  const [incidentDetail, setIncidentDetail] = useState<IncidentProgressDetail | null>(null);
-  const [incidentLoading, setIncidentLoading] = useState(false);
-  const [incidentError, setIncidentError] = useState<string | null>(null);
+  // Incidents state
+  const [incidents, setIncidents] = useState<IncidentListItem[]>([]);
+  const [incidentsLoading, setIncidentsLoading] = useState(false);
+  const [incidentsError, setIncidentsError] = useState<string | null>(null);
+  const [selectedIncident, setSelectedIncident] = useState<IncidentProgressDetail | null>(null);
+  const [incidentDetailLoading, setIncidentDetailLoading] = useState(false);
 
-  const [responderIdInput, setResponderIdInput] = useState('');
+  // Responder assignments state
+  const [responderUserIdInput, setResponderUserIdInput] = useState('42');
   const [assignments, setAssignments] = useState<ResponderAssignmentItem[]>([]);
-  const [assignmentsSearched, setAssignmentsSearched] = useState(false);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [assignmentsError, setAssignmentsError] = useState<string | null>(null);
+  const [responderUpdateNotes, setResponderUpdateNotes] = useState('');
+  const [selectedIncidentUpdateStatusId, setSelectedIncidentUpdateStatusId] = useState<number | null>(
+    null,
+  );
 
+  // Officer allocations state
+  const [allocations, setAllocations] = useState<AuthorityAllocationItem[]>([]);
+  const [allocationsLoading, setAllocationsLoading] = useState(false);
+  const [allocationsError, setAllocationsError] = useState<string | null>(null);
+  const [dispatchNotes, setDispatchNotes] = useState('');
+
+  // Status catalog state
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('All');
   const [statusTypes, setStatusTypes] = useState<StatusTypeItem[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [newStatusName, setNewStatusName] = useState('');
+  const [newStatusScope, setNewStatusScope] = useState<StatusScope>('Team');
+  const [submittingAction, setSubmittingAction] = useState(false);
 
-  const loadDisasters = useCallback(async (usePreview: boolean): Promise<void> => {
-    setDisastersLoading(true);
-    setDisastersError(null);
-    setSelectedDisaster(null);
-    setDetailError(null);
+  const visibleTabs = useMemo(() => getAllowedTabsForRole(activeActor.role), [activeActor.role]);
 
-    if (usePreview) {
-      setDisasters(SAMPLE_DISASTERS);
-      setDisastersLoading(false);
-      return;
+  const handleSelectRole = (actor: ActorSession): void => {
+    setActiveActor(actor);
+    setFeedback(null);
+    const allowed = getAllowedTabsForRole(actor.role);
+    setActiveTab(allowed[0].id);
+    if (actor.role === 'Emergency_Team') {
+      setResponderUserIdInput(String(actor.userId));
     }
+  };
 
-    try {
-      const response = await getDisasterStatuses();
-      setDisasters(response.items);
-    } catch (error) {
-      setDisasters([]);
-      setDisastersError(getErrorMessage(error, 'Unable to load disaster statuses.'));
-    } finally {
-      setDisastersLoading(false);
-    }
-  }, []);
+  const loadDisasters = useCallback(
+    async (usePreview: boolean, currentSample: SampleStatusState): Promise<void> => {
+      setDisastersLoading(true);
+      setDisastersError(null);
+
+      if (usePreview) {
+        const list = Object.values(currentSample.disasters).filter((item) => {
+          const matchesSearch =
+            searchQuery.trim().length === 0 ||
+            `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
+              .toLowerCase()
+              .includes(searchQuery.trim().toLowerCase());
+          const matchesSeverity =
+            severityFilter === 'All' || item.severityLevel === severityFilter;
+          return matchesSearch && matchesSeverity;
+        });
+        setDisasters(list);
+        setDisastersLoading(false);
+        return;
+      }
+
+      try {
+        const response = await getDisasterStatuses({
+          search: searchQuery.trim() || undefined,
+          severity: severityFilter === 'All' ? undefined : severityFilter,
+        });
+        setDisasters(response.items);
+      } catch (error) {
+        setDisasters([]);
+        setDisastersError(getErrorMessage(error, 'Unable to load disaster statuses.'));
+      } finally {
+        setDisastersLoading(false);
+      }
+    },
+    [searchQuery, severityFilter],
+  );
+
+  const loadIncidents = useCallback(
+    async (usePreview: boolean, currentSample: SampleStatusState): Promise<void> => {
+      setIncidentsLoading(true);
+      setIncidentsError(null);
+
+      if (usePreview) {
+        const list = extractSampleIncidentList(currentSample).filter((item) => {
+          const matchesSearch =
+            searchQuery.trim().length === 0 ||
+            `${item.name} ${item.disasterType} ${item.currentStatus}`
+              .toLowerCase()
+              .includes(searchQuery.trim().toLowerCase());
+          const matchesSeverity =
+            severityFilter === 'All' || item.severityLevel === severityFilter;
+          return matchesSearch && matchesSeverity;
+        });
+        setIncidents(list);
+        setIncidentsLoading(false);
+        return;
+      }
+
+      try {
+        const response = await getIncidents({
+          search: searchQuery.trim() || undefined,
+          severity: severityFilter === 'All' ? undefined : severityFilter,
+        });
+        setIncidents(response.items);
+      } catch (error) {
+        setIncidents([]);
+        setIncidentsError(getErrorMessage(error, 'Unable to load incidents.'));
+      } finally {
+        setIncidentsLoading(false);
+      }
+    },
+    [searchQuery, severityFilter],
+  );
 
   const loadStatusCatalog = useCallback(
-    async (scope: ScopeFilter, usePreview: boolean): Promise<void> => {
+    async (usePreview: boolean, currentSample: SampleStatusState): Promise<void> => {
       setCatalogLoading(true);
       setCatalogError(null);
 
       if (usePreview) {
-        const filtered =
-          scope === 'All'
-            ? SAMPLE_STATUS_TYPES
-            : SAMPLE_STATUS_TYPES.filter((item) => item.scope === scope);
-        setStatusTypes(filtered);
+        setStatusTypes(currentSample.statusTypes);
         setCatalogLoading(false);
         return;
       }
 
       try {
-        const response = await getStatusTypes(scope === 'All' ? undefined : scope);
+        const response = await getStatusTypes(undefined, activeActor.role === 'Administrator');
         setStatusTypes(response.items);
       } catch (error) {
         setStatusTypes([]);
@@ -151,46 +281,105 @@ export function StatusMonitoringScreen(): React.JSX.Element {
         setCatalogLoading(false);
       }
     },
-    [],
+    [activeActor.role],
+  );
+
+  const loadResponderQueue = useCallback(
+    async (
+      targetUserId: number,
+      usePreview: boolean,
+      currentSample: SampleStatusState,
+    ): Promise<void> => {
+      setAssignmentsLoading(true);
+      setAssignmentsError(null);
+
+      if (usePreview) {
+        setAssignments(extractSampleResponderAssignments(currentSample, targetUserId));
+        setAssignmentsLoading(false);
+        return;
+      }
+
+      try {
+        const response = await getResponderAssignments(targetUserId, activeActor);
+        setAssignments(response.items);
+      } catch (error) {
+        setAssignments([]);
+        setAssignmentsError(getErrorMessage(error, 'Unable to load responder assignments.'));
+      } finally {
+        setAssignmentsLoading(false);
+      }
+    },
+    [activeActor],
+  );
+
+  const loadAllocations = useCallback(
+    async (usePreview: boolean, currentSample: SampleStatusState): Promise<void> => {
+      setAllocationsLoading(true);
+      setAllocationsError(null);
+
+      if (usePreview) {
+        setAllocations(currentSample.allocations);
+        setAllocationsLoading(false);
+        return;
+      }
+
+      try {
+        const response = await getAuthorityAllocations(activeActor);
+        setAllocations(response.items);
+      } catch (error) {
+        setAllocations([]);
+        setAllocationsError(getErrorMessage(error, 'Unable to load authority allocations.'));
+      } finally {
+        setAllocationsLoading(false);
+      }
+    },
+    [activeActor],
   );
 
   useEffect(() => {
-    void loadDisasters(previewMode);
-  }, [loadDisasters, previewMode]);
+    void loadDisasters(previewMode, sampleState);
+  }, [loadDisasters, previewMode, sampleState]);
 
   useEffect(() => {
-    if (activeTab === 'catalog') {
-      void loadStatusCatalog(scopeFilter, previewMode);
+    void loadStatusCatalog(previewMode, sampleState);
+  }, [loadStatusCatalog, previewMode, sampleState]);
+
+  useEffect(() => {
+    if (activeTab === 'incidents') {
+      void loadIncidents(previewMode, sampleState);
+    } else if (activeTab === 'allocations') {
+      void loadAllocations(previewMode, sampleState);
+    } else if (activeTab === 'responder') {
+      const targetId =
+        activeActor.role === 'Emergency_Team'
+          ? activeActor.userId
+          : Number(responderUserIdInput) || 42;
+      void loadResponderQueue(targetId, previewMode, sampleState);
     }
-  }, [activeTab, scopeFilter, previewMode, loadStatusCatalog]);
+  }, [
+    activeTab,
+    activeActor,
+    previewMode,
+    sampleState,
+    responderUserIdInput,
+    loadIncidents,
+    loadAllocations,
+    loadResponderQueue,
+  ]);
 
-  const handleTogglePreview = (): void => {
-    const next = !previewMode;
-    setPreviewMode(next);
-    setIncidentError(null);
-    setAssignmentsError(null);
-
-    if (next) {
-      setIncidentIdInput('101');
-      setIncidentDetail(SAMPLE_INCIDENT_PROGRESS);
-      setResponderIdInput('42');
-      setAssignments(SAMPLE_RESPONDER_ASSIGNMENTS);
-      setAssignmentsSearched(true);
-    } else {
-      setIncidentIdInput('');
-      setIncidentDetail(null);
-      setResponderIdInput('');
-      setAssignments([]);
-      setAssignmentsSearched(false);
-    }
-  };
-
-  const handleSelectDisaster = async (disasterId: number): Promise<void> => {
+  const handleSelectDisaster = async (
+    disasterId: number,
+    preserveFeedback = false,
+  ): Promise<void> => {
     setDetailLoading(true);
-    setDetailError(null);
+    if (!preserveFeedback) {
+      setFeedback(null);
+    }
 
     if (previewMode) {
-      setSelectedDisaster(SAMPLE_DISASTER_DETAILS[disasterId] ?? null);
+      const detail = sampleState.disasters[disasterId] ?? null;
+      setSelectedDisaster(detail);
+      setSelectedDisasterStatusId(detail?.directStatusId ?? null);
       setDetailLoading(false);
       return;
     }
@@ -198,83 +387,493 @@ export function StatusMonitoringScreen(): React.JSX.Element {
     try {
       const detail = await getDisasterStatusById(disasterId);
       setSelectedDisaster(detail);
+      setSelectedDisasterStatusId(detail.directStatusId);
     } catch (error) {
-      setSelectedDisaster(null);
-      setDetailError(getErrorMessage(error, `Unable to load disaster #${disasterId}.`));
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, `Unable to load disaster #${disasterId}.`),
+      });
     } finally {
       setDetailLoading(false);
     }
   };
 
-  const handleLookupIncident = async (rawId: string): Promise<void> => {
-    const parsedId = parsePositiveInteger(rawId);
-    if (parsedId === null) {
-      setIncidentError('Enter a valid positive Incident ID.');
-      setIncidentDetail(null);
-      return;
-    }
-
-    setIncidentLoading(true);
-    setIncidentError(null);
+  const handleSelectIncident = async (incidentId: number): Promise<void> => {
+    setIncidentDetailLoading(true);
+    setFeedback(null);
 
     if (previewMode) {
-      if (parsedId === SAMPLE_INCIDENT_PROGRESS.incidentId) {
-        setIncidentDetail(SAMPLE_INCIDENT_PROGRESS);
-      } else {
-        setIncidentDetail(null);
-        setIncidentError(`Sample preview only includes Incident #${SAMPLE_INCIDENT_PROGRESS.incidentId}.`);
-      }
-      setIncidentLoading(false);
+      const detail = sampleState.incidents[incidentId] ?? null;
+      setSelectedIncident(detail);
+      setIncidentDetailLoading(false);
       return;
     }
 
     try {
-      const detail = await getIncidentProgress(parsedId);
-      setIncidentDetail(detail);
+      const detail = await getIncidentProgress(incidentId, activeActor);
+      setSelectedIncident(detail);
     } catch (error) {
-      setIncidentDetail(null);
-      setIncidentError(getErrorMessage(error, `Unable to load incident #${parsedId}.`));
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, `Unable to load incident #${incidentId}.`),
+      });
     } finally {
-      setIncidentLoading(false);
+      setIncidentDetailLoading(false);
     }
   };
 
   const handleOpenIncidentFromDisaster = (incidentId: number): void => {
-    const idText = String(incidentId);
-    setIncidentIdInput(idText);
-    setActiveTab('incident');
-    void handleLookupIncident(idText);
+    setActiveTab('incidents');
+    void handleSelectIncident(incidentId);
   };
 
-  const handleLookupResponder = async (): Promise<void> => {
-    const parsedId = parsePositiveInteger(responderIdInput);
-    if (parsedId === null) {
-      setAssignmentsError('Enter a valid positive Responder User ID.');
-      setAssignments([]);
-      setAssignmentsSearched(false);
+  const handleUpdateDisasterDirectStatus = async (): Promise<void> => {
+    if (!selectedDisaster || selectedDisasterStatusId === null) {
+      setFeedback({ kind: 'error', message: 'Choose a status before updating.' });
       return;
     }
 
-    setAssignmentsLoading(true);
-    setAssignmentsError(null);
-    setAssignmentsSearched(true);
+    setSubmittingAction(true);
+    setFeedback(null);
 
     if (previewMode) {
-      setAssignments(parsedId === 42 ? SAMPLE_RESPONDER_ASSIGNMENTS : []);
-      setAssignmentsLoading(false);
+      const target = sampleState.statusTypes.find((s) => s.id === selectedDisasterStatusId);
+      if (!target) {
+        setSubmittingAction(false);
+        return;
+      }
+
+      if (selectedDisaster.linkedIncidentCount > 0 && !selectedDisaster.eligibleForClosure) {
+        setFeedback({
+          kind: 'error',
+          message:
+            'Blocked by BR-10: disaster status is derived from active associated incidents until all incidents are closed.',
+        });
+        setSubmittingAction(false);
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updatedDetail: DisasterStatusDetail = {
+        ...selectedDisaster,
+        directStatusId: target.id,
+        directStatus: target.name,
+        displayStatus: target.name,
+        eligibleForClosure: false,
+        history: [
+          ...selectedDisaster.history,
+          {
+            historyId: Date.now(),
+            statusName: target.name,
+            statusScope: target.scope,
+            previousStatus: selectedDisaster.directStatus,
+            effectedAt: now,
+            changedByUserId: activeActor.userId,
+            changedByName: activeActor.displayName,
+          },
+        ],
+      };
+
+      const nextSample: SampleStatusState = {
+        ...sampleState,
+        disasters: {
+          ...sampleState.disasters,
+          [selectedDisaster.disasterId]: updatedDetail,
+        },
+      };
+      setSampleState(nextSample);
+      setSelectedDisaster(updatedDetail);
+      setFeedback({
+        kind: 'success',
+        message: `Disaster #${selectedDisaster.disasterId} updated to ${target.name}.`,
+      });
+      setSubmittingAction(false);
       return;
     }
 
     try {
-      const response = await getResponderAssignments(parsedId);
-      setAssignments(response.items);
+      const result = await updateDisasterStatus(
+        selectedDisaster.disasterId,
+        selectedDisasterStatusId,
+        activeActor,
+      );
+      setFeedback({
+        kind: 'success',
+        message: `Disaster #${result.entityId} updated: ${result.previousStatus ?? 'None'} -> ${result.newStatus}`,
+      });
+      await loadDisasters(false, sampleState);
+      await handleSelectDisaster(selectedDisaster.disasterId, true);
     } catch (error) {
-      setAssignments([]);
-      setAssignmentsError(getErrorMessage(error, 'Unable to load responder assignments.'));
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to update disaster status.'),
+      });
     } finally {
-      setAssignmentsLoading(false);
+      setSubmittingAction(false);
     }
   };
+
+  const handleResponderUpdateIncident = async (incidentId: number): Promise<void> => {
+    if (selectedIncidentUpdateStatusId === null) {
+      setFeedback({ kind: 'error', message: 'Select a new operational status first.' });
+      return;
+    }
+
+    setSubmittingAction(true);
+    setFeedback(null);
+
+    if (previewMode) {
+      const target = sampleState.statusTypes.find((s) => s.id === selectedIncidentUpdateStatusId);
+      const currentIncident = sampleState.incidents[incidentId];
+      if (!target || !currentIncident) {
+        setSubmittingAction(false);
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const updatedIncident: IncidentProgressDetail = {
+        ...currentIncident,
+        currentStatusId: target.id,
+        currentStatus: target.name,
+        allocations: currentIncident.allocations.map((alloc) =>
+          alloc.allocatedToUserId === activeActor.userId || activeActor.role === 'Administrator'
+            ? { ...alloc, currentTeamStatusId: target.id, currentTeamStatus: target.name }
+            : alloc,
+        ),
+        history: [
+          ...currentIncident.history,
+          {
+            historyId: Date.now(),
+            statusName: target.name,
+            statusScope: target.scope,
+            previousStatus: currentIncident.currentStatus,
+            effectedAt: now,
+            changedByUserId: activeActor.userId,
+            changedByName: activeActor.displayName,
+          },
+        ],
+        teamHistory: [
+          ...currentIncident.teamHistory,
+          {
+            historyId: Date.now() + 1,
+            teamAllocationId: currentIncident.allocations[0]?.teamAllocationId ?? 5,
+            statusName: target.name,
+            previousStatus: currentIncident.allocations[0]?.currentTeamStatus ?? null,
+            changedByUserId: activeActor.userId,
+            changedByName: activeActor.displayName,
+            changedAt: now,
+            notes: responderUpdateNotes.trim() || null,
+          },
+        ],
+      };
+
+      const nextDisasters = { ...sampleState.disasters };
+      let derivedNote = '';
+      if (currentIncident.linkedDisaster) {
+        const parent = nextDisasters[currentIncident.linkedDisaster.disasterId];
+        if (parent) {
+          const updatedChildren = parent.incidents.map((child) =>
+            child.incidentId === incidentId ? { ...child, status: target.name } : child,
+          );
+          const derived = computeSampleDerivedStatus(
+            parent.directStatus,
+            updatedChildren.map((c) => c.status),
+          );
+          nextDisasters[parent.disasterId] = {
+            ...parent,
+            incidents: updatedChildren,
+            displayStatus: derived.displayStatus,
+            statusSource: derived.statusSource,
+            eligibleForClosure: derived.eligibleForClosure,
+          };
+          derivedNote = ` | Disaster #${parent.disasterId} recalculated to "${derived.displayStatus}"`;
+        }
+      }
+
+      const nextAllocations = sampleState.allocations.map((alloc) =>
+        alloc.incidentId === incidentId
+          ? {
+              ...alloc,
+              incidentStatus: target.name,
+              teams: alloc.teams.map((t) => ({
+                ...t,
+                currentTeamStatusId: target.id,
+                currentTeamStatus: target.name,
+              })),
+            }
+          : alloc,
+      );
+
+      setSampleState({
+        ...sampleState,
+        disasters: nextDisasters,
+        incidents: { ...sampleState.incidents, [incidentId]: updatedIncident },
+        allocations: nextAllocations,
+      });
+      setResponderUpdateNotes('');
+      setFeedback({
+        kind: 'success',
+        message: `Incident #${incidentId}: ${currentIncident.currentStatus} -> ${target.name}${derivedNote}`,
+      });
+      setSubmittingAction(false);
+      return;
+    }
+
+    try {
+      const result = await updateIncidentStatus(
+        incidentId,
+        {
+          statusId: selectedIncidentUpdateStatusId,
+          notes: responderUpdateNotes.trim() || undefined,
+        },
+        activeActor,
+      );
+      const derivedMessage = result.derivedDisasterStatus
+        ? ` | Parent disaster #${result.derivedDisasterStatus.disasterId} is now "${result.derivedDisasterStatus.displayStatus}"`
+        : '';
+      setFeedback({
+        kind: 'success',
+        message: `Incident #${incidentId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}${derivedMessage}`,
+      });
+      setResponderUpdateNotes('');
+      const targetId =
+        activeActor.role === 'Emergency_Team'
+          ? activeActor.userId
+          : Number(responderUserIdInput) || 42;
+      await loadResponderQueue(targetId, false, sampleState);
+      await loadDisasters(false, sampleState);
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to update operational status.'),
+      });
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleUpdateAllocation = async (
+    allocationId: number,
+    nextStatus: AllocationStatusValue,
+  ): Promise<void> => {
+    setSubmittingAction(true);
+    setFeedback(null);
+
+    if (previewMode) {
+      const nextAllocations = sampleState.allocations.map((alloc) =>
+        alloc.allocationId === allocationId ? { ...alloc, allocationStatus: nextStatus } : alloc,
+      );
+      const nextIncidents = { ...sampleState.incidents };
+      for (const key of Object.keys(nextIncidents)) {
+        const incId = Number(key);
+        const inc = nextIncidents[incId];
+        nextIncidents[incId] = {
+          ...inc,
+          allocations: inc.allocations.map((a) =>
+            a.allocationId === allocationId ? { ...a, allocationStatus: nextStatus } : a,
+          ),
+        };
+      }
+      setSampleState({
+        ...sampleState,
+        allocations: nextAllocations,
+        incidents: nextIncidents,
+      });
+      setFeedback({
+        kind: 'success',
+        message: `Allocation #${allocationId} status updated to ${nextStatus}.`,
+      });
+      setSubmittingAction(false);
+      return;
+    }
+
+    try {
+      const result = await updateAllocationStatus(allocationId, nextStatus, activeActor);
+      setFeedback({
+        kind: 'success',
+        message: `Allocation #${result.entityId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}`,
+      });
+      await loadAllocations(false, sampleState);
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to update allocation status.'),
+      });
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleOfficerUpdateTeamStatus = async (
+    teamAllocationId: number,
+    statusId: number,
+  ): Promise<void> => {
+    setSubmittingAction(true);
+    setFeedback(null);
+
+    if (previewMode) {
+      const target = sampleState.statusTypes.find((s) => s.id === statusId);
+      if (!target) {
+        setSubmittingAction(false);
+        return;
+      }
+      const nextAllocations = sampleState.allocations.map((alloc) => ({
+        ...alloc,
+        teams: alloc.teams.map((t) =>
+          t.teamAllocationId === teamAllocationId
+            ? { ...t, currentTeamStatusId: target.id, currentTeamStatus: target.name }
+            : t,
+        ),
+      }));
+      setSampleState({ ...sampleState, allocations: nextAllocations });
+      setDispatchNotes('');
+      setFeedback({
+        kind: 'success',
+        message: `Team deployment #${teamAllocationId} set to ${target.name}.`,
+      });
+      setSubmittingAction(false);
+      return;
+    }
+
+    try {
+      const result = await updateTeamAllocationStatus(
+        teamAllocationId,
+        { statusId, notes: dispatchNotes.trim() || undefined },
+        activeActor,
+      );
+      setFeedback({
+        kind: 'success',
+        message: `Team deployment #${result.entityId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}`,
+      });
+      setDispatchNotes('');
+      await loadAllocations(false, sampleState);
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to update team dispatch status.'),
+      });
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleCreateStatusType = async (): Promise<void> => {
+    const trimmed = newStatusName.trim();
+    if (trimmed.length < 2) {
+      setFeedback({ kind: 'error', message: 'Status name must be at least 2 characters.' });
+      return;
+    }
+
+    setSubmittingAction(true);
+    setFeedback(null);
+
+    if (previewMode) {
+      const duplicate = sampleState.statusTypes.some(
+        (item) =>
+          item.scope === newStatusScope && item.name.toLowerCase() === trimmed.toLowerCase(),
+      );
+      if (duplicate) {
+        setFeedback({
+          kind: 'error',
+          message: `Status "${trimmed}" already exists under ${newStatusScope}.`,
+        });
+        setSubmittingAction(false);
+        return;
+      }
+      const nextId =
+        sampleState.statusTypes.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+      const created: StatusTypeItem = {
+        id: nextId,
+        name: trimmed,
+        scope: newStatusScope,
+        isActive: true,
+      };
+      setSampleState({
+        ...sampleState,
+        statusTypes: [...sampleState.statusTypes, created],
+      });
+      setNewStatusName('');
+      setFeedback({ kind: 'success', message: `Added status "${trimmed}" (${newStatusScope}).` });
+      setSubmittingAction(false);
+      return;
+    }
+
+    try {
+      const created = await createStatusType(
+        { name: trimmed, scope: newStatusScope, isActive: true },
+        activeActor,
+      );
+      setNewStatusName('');
+      setFeedback({ kind: 'success', message: `Created status "${created.name}".` });
+      await loadStatusCatalog(false, sampleState);
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to create status type.'),
+      });
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleToggleStatusType = async (item: StatusTypeItem): Promise<void> => {
+    setSubmittingAction(true);
+    setFeedback(null);
+
+    if (previewMode) {
+      setSampleState({
+        ...sampleState,
+        statusTypes: sampleState.statusTypes.map((st) =>
+          st.id === item.id ? { ...st, isActive: !st.isActive } : st,
+        ),
+      });
+      setFeedback({
+        kind: 'success',
+        message: `${item.name} is now ${!item.isActive ? 'Active' : 'Inactive'}.`,
+      });
+      setSubmittingAction(false);
+      return;
+    }
+
+    try {
+      const updated = await updateStatusTypeState(item.id, !item.isActive, activeActor);
+      setFeedback({
+        kind: 'success',
+        message: `${updated.name} is now ${updated.isActive ? 'Active' : 'Inactive'}.`,
+      });
+      await loadStatusCatalog(false, sampleState);
+    } catch (error) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(error, 'Failed to toggle status state.'),
+      });
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const adminStatuses = useMemo(
+    () => statusTypes.filter((st) => st.isActive && st.scope === 'Administrator'),
+    [statusTypes],
+  );
+  const teamStatuses = useMemo(
+    () => statusTypes.filter((st) => st.isActive && st.scope === 'Team'),
+    [statusTypes],
+  );
+  const dispatchStatuses = useMemo(
+    () =>
+      statusTypes.filter(
+        (st) => st.isActive && (st.scope === 'Authorities' || st.scope === 'Team'),
+      ),
+    [statusTypes],
+  );
+  const visibleCatalogStatuses = useMemo(
+    () =>
+      scopeFilter === 'All'
+        ? statusTypes
+        : statusTypes.filter((st) => st.scope === scopeFilter),
+    [statusTypes, scopeFilter],
+  );
 
   const totalLinkedIncidents = disasters.reduce((sum, item) => sum + item.linkedIncidentCount, 0);
   const closureReadyCount = disasters.filter((item) => item.eligibleForClosure).length;
@@ -287,13 +886,19 @@ export function StatusMonitoringScreen(): React.JSX.Element {
             <View style={styles.headerTitleBlock}>
               <Text style={styles.title}>Disaster Status Monitoring</Text>
               <Text style={styles.subtitle}>
-                Module 04 read-only operational monitor (BR-10 derived disaster statuses)
+                Module 04 operational status tracking, role workflows, and BR-10 derived overview
               </Text>
             </View>
             <View style={styles.headerActions}>
               <Pressable
                 accessibilityRole="button"
-                onPress={handleTogglePreview}
+                onPress={() => {
+                  const next = !previewMode;
+                  setPreviewMode(next);
+                  setSelectedDisaster(null);
+                  setSelectedIncident(null);
+                  setFeedback(null);
+                }}
                 style={[styles.secondaryButton, previewMode && styles.previewButtonActive]}
               >
                 <Text
@@ -307,7 +912,10 @@ export function StatusMonitoringScreen(): React.JSX.Element {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void loadDisasters(previewMode)}
+                onPress={() => {
+                  setFeedback(null);
+                  void loadDisasters(previewMode, sampleState);
+                }}
                 style={styles.primaryButton}
               >
                 <Text style={styles.primaryButtonText}>Refresh</Text>
@@ -318,7 +926,8 @@ export function StatusMonitoringScreen(): React.JSX.Element {
           {previewMode ? (
             <View style={styles.previewBanner}>
               <Text style={styles.previewBannerText}>
-                UI Preview Mode: showing sample fixtures only. Database remains untouched.
+                Interactive Preview Mode: test status updates, derived disaster recalculation, and
+                role permissions safely in memory without writing to the shared database.
               </Text>
             </View>
           ) : null}
@@ -334,27 +943,47 @@ export function StatusMonitoringScreen(): React.JSX.Element {
             </View>
             <View style={styles.metricBox}>
               <Text style={styles.metricValue}>{closureReadyCount}</Text>
-              <Text style={styles.metricLabel}>Ready to Close</Text>
+              <Text style={styles.metricLabel}>Eligible for Closure</Text>
+            </View>
+            <View style={styles.metricBox}>
+              <Text style={styles.metricValue}>{statusTypes.filter((s) => s.isActive).length}</Text>
+              <Text style={styles.metricLabel}>Active Statuses</Text>
             </View>
           </View>
         </View>
 
+        <RoleSelectorBar activeActor={activeActor} onSelectActor={handleSelectRole} />
+
+        {feedback ? (
+          <View
+            style={[
+              styles.feedbackBanner,
+              feedback.kind === 'success' ? styles.feedbackSuccess : styles.feedbackError,
+            ]}
+          >
+            <Text
+              accessibilityRole="alert"
+              style={
+                feedback.kind === 'success' ? styles.feedbackSuccessText : styles.feedbackErrorText
+              }
+            >
+              {feedback.message}
+            </Text>
+          </View>
+        ) : null}
+
         <View style={styles.tabBar}>
-          {(
-            [
-              { id: 'disasters', label: 'Disasters' },
-              { id: 'incident', label: 'Incident' },
-              { id: 'responder', label: 'Responder' },
-              { id: 'catalog', label: 'Catalog' },
-            ] as const
-          ).map((tab) => {
+          {visibleTabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
               <Pressable
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 key={tab.id}
-                onPress={() => setActiveTab(tab.id)}
+                onPress={() => {
+                  setActiveTab(tab.id);
+                  setFeedback(null);
+                }}
                 style={[styles.tabButton, selected && styles.tabButtonActive]}
               >
                 <Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text>
@@ -363,6 +992,36 @@ export function StatusMonitoringScreen(): React.JSX.Element {
           })}
         </View>
 
+        {activeTab === 'disasters' || activeTab === 'incidents' ? (
+          <View style={styles.filterCard}>
+            <TextInput
+              onChangeText={setSearchQuery}
+              placeholder="Search by disaster, incident, type, or status..."
+              placeholderTextColor="#94A3B8"
+              style={styles.input}
+              value={searchQuery}
+            />
+            <View style={styles.filterRow}>
+              {SEVERITY_OPTIONS.map((sev) => {
+                const active = severityFilter === sev;
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    key={sev}
+                    onPress={() => setSeverityFilter(sev)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {sev === 'All' ? 'All Severities' : sev}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {/* TAB 1: DISASTERS */}
         {activeTab === 'disasters' ? (
           <View style={styles.section}>
             {disastersLoading ? (
@@ -380,8 +1039,8 @@ export function StatusMonitoringScreen(): React.JSX.Element {
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No disasters recorded yet.</Text>
                 <Text style={styles.mutedText}>
-                  Connected to the live API. Once disasters and lookup tables are seeded, active
-                  cards will appear here automatically.
+                  Connected to the live API. Seed disasters and lookup tables, or click Preview
+                  Sample Data above to explore all Module 04 workflows.
                 </Text>
               </View>
             ) : (
@@ -399,37 +1058,19 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                     <View style={styles.cardTitleGroup}>
                       <Text style={styles.cardTitle}>{disaster.disasterName}</Text>
                       <Text style={styles.cardMeta}>
-                        #{disaster.disasterId} • {disaster.disasterType} •{' '}
+                        #{disaster.disasterId} | {disaster.disasterType} |{' '}
                         {disaster.linkedIncidentCount} linked incident(s)
                       </Text>
                     </View>
                     <View style={styles.badgeGroup}>
-                      <View
-                        style={[
-                          styles.badge,
-                          { backgroundColor: disaster.severityColor || '#475569' },
-                        ]}
-                      >
-                        <Text style={styles.badgeLightText}>{disaster.severityLevel}</Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.badge,
-                          disaster.eligibleForClosure
-                            ? styles.closureBadge
-                            : styles.statusBadge,
-                        ]}
-                      >
-                        <Text
-                          style={
-                            disaster.eligibleForClosure
-                              ? styles.closureBadgeText
-                              : styles.statusBadgeText
-                          }
-                        >
-                          {disaster.displayStatus}
-                        </Text>
-                      </View>
+                      <StatusBadge
+                        customBackground={disaster.severityColor || '#475569'}
+                        label={disaster.severityLevel}
+                      />
+                      <StatusBadge
+                        label={disaster.displayStatus}
+                        tone={disaster.eligibleForClosure ? 'success' : 'info'}
+                      />
                     </View>
                   </View>
 
@@ -441,15 +1082,12 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                     <Text style={styles.metaChip}>
                       Source:{' '}
                       {disaster.statusSource === 'derived'
-                        ? 'Derived from incidents'
+                        ? 'Derived from incidents (BR-10)'
                         : 'Direct admin status'}
                     </Text>
                     <Text style={styles.metaChip}>
                       Location: {formatCoordinates(disaster.location)}
                     </Text>
-                    {disaster.eligibleForClosure ? (
-                      <Text style={styles.closureNote}>Ready to Close</Text>
-                    ) : null}
                   </View>
                 </Pressable>
               ))
@@ -457,23 +1095,72 @@ export function StatusMonitoringScreen(): React.JSX.Element {
 
             {detailLoading ? (
               <View style={styles.centerBox}>
-                <ActivityIndicator accessibilityLabel="Loading linked incidents" />
-              </View>
-            ) : detailError ? (
-              <View style={styles.errorCard}>
-                <Text accessibilityRole="alert" style={styles.errorText}>
-                  {detailError}
-                </Text>
+                <ActivityIndicator accessibilityLabel="Loading disaster detail" />
               </View>
             ) : selectedDisaster ? (
               <View style={styles.detailPanel}>
                 <Text style={styles.sectionHeading}>
-                  Linked Incidents for {selectedDisaster.disasterName}
+                  Disaster Detail: {selectedDisaster.disasterName}
                 </Text>
+
+                {activeActor.role === 'Administrator' ? (
+                  <View style={styles.actionBox}>
+                    <Text style={styles.actionTitle}>
+                      Administrator Direct Status Control (FR-SM-07 / US-SM-004)
+                    </Text>
+                    {selectedDisaster.linkedIncidentCount > 0 &&
+                    !selectedDisaster.eligibleForClosure ? (
+                      <Text style={styles.mutedText}>
+                        Status is currently derived from active linked incidents (BR-10). Close or
+                        resolve all associated incidents to make this disaster eligible for closure.
+                      </Text>
+                    ) : (
+                      <>
+                        <Text style={styles.mutedText}>
+                          {selectedDisaster.eligibleForClosure
+                            ? 'All associated incidents are closed. Select a closure status below.'
+                            : 'No associated incidents. Select a direct disaster status below.'}
+                        </Text>
+                        <View style={styles.filterRow}>
+                          {adminStatuses.map((st) => {
+                            const selected = selectedDisasterStatusId === st.id;
+                            return (
+                              <Pressable
+                                accessibilityRole="button"
+                                key={st.id}
+                                onPress={() => setSelectedDisasterStatusId(st.id)}
+                                style={[styles.filterChip, selected && styles.filterChipActive]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.filterChipText,
+                                    selected && styles.filterChipTextActive,
+                                  ]}
+                                >
+                                  {st.name}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={submittingAction}
+                          onPress={() => void handleUpdateDisasterDirectStatus()}
+                          style={[styles.primaryButton, styles.inlineActionButton]}
+                        >
+                          <Text style={styles.primaryButtonText}>
+                            {submittingAction ? 'Saving...' : 'Apply Disaster Status'}
+                          </Text>
+                        </Pressable>
+                      </>
+                    )}
+                  </View>
+                ) : null}
+
+                <Text style={styles.sectionHeading}>Linked Incidents</Text>
                 {selectedDisaster.incidents.length === 0 ? (
-                  <Text style={styles.mutedText}>
-                    No linked incidents. Disaster status is managed directly by an administrator.
-                  </Text>
+                  <Text style={styles.mutedText}>No incidents linked to this disaster.</Text>
                 ) : (
                   selectedDisaster.incidents.map((incident) => (
                     <Pressable
@@ -484,104 +1171,21 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                     >
                       <View style={styles.cardHeader}>
                         <Text style={styles.subCardTitle}>{incident.name}</Text>
-                        <View style={[styles.badge, styles.statusBadge]}>
-                          <Text style={styles.statusBadgeText}>{incident.status}</Text>
-                        </View>
+                        <StatusBadge label={incident.status} tone="info" />
                       </View>
                       <Text style={styles.cardMeta}>
-                        Incident #{incident.incidentId} • Severity: {incident.severityLevel} • Tap
-                        to view timeline
+                        Incident #{incident.incidentId} | Severity: {incident.severityLevel} | Tap
+                        to view full timeline
                       </Text>
                     </Pressable>
                   ))
                 )}
-              </View>
-            ) : null}
-          </View>
-        ) : null}
 
-        {activeTab === 'incident' ? (
-          <View style={styles.section}>
-            <View style={styles.searchRow}>
-              <TextInput
-                keyboardType="numeric"
-                onChangeText={setIncidentIdInput}
-                placeholder="Enter Incident ID (e.g. 101)"
-                placeholderTextColor="#94A3B8"
-                style={styles.input}
-                value={incidentIdInput}
-              />
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void handleLookupIncident(incidentIdInput)}
-                style={styles.primaryButton}
-              >
-                <Text style={styles.primaryButtonText}>Track Incident</Text>
-              </Pressable>
-            </View>
-
-            {incidentLoading ? (
-              <View style={styles.centerBox}>
-                <ActivityIndicator accessibilityLabel="Loading incident progress" />
-              </View>
-            ) : incidentError ? (
-              <View style={styles.errorCard}>
-                <Text accessibilityRole="alert" style={styles.errorText}>
-                  {incidentError}
-                </Text>
-              </View>
-            ) : incidentDetail ? (
-              <View style={styles.detailPanel}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.cardTitleGroup}>
-                    <Text style={styles.cardTitle}>{incidentDetail.name}</Text>
-                    <Text style={styles.cardMeta}>
-                      Incident #{incidentDetail.incidentId} • {incidentDetail.disasterType} •{' '}
-                      {incidentDetail.severityLevel}
-                    </Text>
-                  </View>
-                  <View style={[styles.badge, styles.statusBadge]}>
-                    <Text style={styles.statusBadgeText}>{incidentDetail.currentStatus}</Text>
-                  </View>
-                </View>
-
-                {incidentDetail.description ? (
-                  <Text style={styles.bodyText}>{incidentDetail.description}</Text>
-                ) : null}
-
-                <Text style={styles.cardMeta}>
-                  Linked Disaster:{' '}
-                  {incidentDetail.linkedDisaster
-                    ? `${incidentDetail.linkedDisaster.disasterName} (#${incidentDetail.linkedDisaster.disasterId})`
-                    : 'Not linked yet'}
-                </Text>
-                <Text style={styles.cardMeta}>
-                  Location: {formatCoordinates(incidentDetail.location)} • Recorded:{' '}
-                  {formatTimestamp(incidentDetail.recordedAt)}
-                </Text>
-
-                <Text style={styles.sectionHeading}>Assigned Responders</Text>
-                {incidentDetail.allocations.length === 0 ? (
-                  <Text style={styles.mutedText}>No response teams allocated yet.</Text>
+                <Text style={styles.sectionHeading}>Disaster Status History</Text>
+                {selectedDisaster.history.length === 0 ? (
+                  <Text style={styles.mutedText}>No direct status changes recorded yet.</Text>
                 ) : (
-                  incidentDetail.allocations.map((allocation) => (
-                    <View key={allocation.teamAllocationId} style={styles.subCard}>
-                      <Text style={styles.subCardTitle}>
-                        {allocation.responderName ?? `Responder #${allocation.allocatedToUserId}`}
-                      </Text>
-                      <Text style={styles.cardMeta}>
-                        Allocation: {allocation.allocationStatus} • Team Status:{' '}
-                        {allocation.currentTeamStatus}
-                      </Text>
-                    </View>
-                  ))
-                )}
-
-                <Text style={styles.sectionHeading}>Status Timeline</Text>
-                {incidentDetail.history.length === 0 ? (
-                  <Text style={styles.mutedText}>No status transitions recorded yet.</Text>
-                ) : (
-                  incidentDetail.history.map((entry) => (
+                  selectedDisaster.history.map((entry) => (
                     <View key={entry.historyId} style={styles.timelineItem}>
                       <Text style={styles.subCardTitle}>
                         {entry.previousStatus
@@ -589,45 +1193,303 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                           : `Initial: ${entry.statusName}`}
                       </Text>
                       <Text style={styles.cardMeta}>
-                        Scope: {entry.statusScope} • By:{' '}
-                        {entry.changedByName ?? `User #${entry.changedByUserId}`}
+                        By: {entry.changedByName ?? `User #${entry.changedByUserId}`} |{' '}
+                        {formatTimestamp(entry.effectedAt)}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* TAB 2: INCIDENTS (Browsable list + Timeline + Team Notes) */}
+        {activeTab === 'incidents' ? (
+          <View style={styles.section}>
+            {incidentsLoading ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator accessibilityLabel="Loading incidents" />
+              </View>
+            ) : incidentsError ? (
+              <View style={styles.errorCard}>
+                <Text accessibilityRole="alert" style={styles.errorText}>
+                  {incidentsError}
+                </Text>
+              </View>
+            ) : incidents.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No incidents found.</Text>
+                <Text style={styles.mutedText}>
+                  Try clearing your filters or enabling Preview Sample Data.
+                </Text>
+              </View>
+            ) : (
+              incidents.map((item) => (
+                <Pressable
+                  accessibilityRole="button"
+                  key={item.incidentId}
+                  onPress={() => void handleSelectIncident(item.incidentId)}
+                  style={[
+                    styles.card,
+                    selectedIncident?.incidentId === item.incidentId && styles.cardSelected,
+                  ]}
+                >
+                  <View style={styles.cardHeader}>
+                    <View style={styles.cardTitleGroup}>
+                      <Text style={styles.cardTitle}>{item.name}</Text>
+                      <Text style={styles.cardMeta}>
+                        Incident #{item.incidentId} | {item.disasterType} |{' '}
+                        {item.linkedDisaster
+                          ? item.linkedDisaster.disasterName
+                          : 'Unlinked incident'}
+                      </Text>
+                    </View>
+                    <View style={styles.badgeGroup}>
+                      <StatusBadge
+                        customBackground={item.severityColor || '#475569'}
+                        label={item.severityLevel}
+                      />
+                      <StatusBadge label={item.currentStatus} tone="info" />
+                    </View>
+                  </View>
+                  <Text style={styles.cardMeta}>
+                    Location: {formatCoordinates(item.location)} | Recorded:{' '}
+                    {formatTimestamp(item.recordedAt)}
+                  </Text>
+                </Pressable>
+              ))
+            )}
+
+            {incidentDetailLoading ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator accessibilityLabel="Loading incident progress" />
+              </View>
+            ) : selectedIncident ? (
+              <View style={styles.detailPanel}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.cardTitleGroup}>
+                    <Text style={styles.cardTitle}>{selectedIncident.name}</Text>
+                    <Text style={styles.cardMeta}>
+                      Incident #{selectedIncident.incidentId} | {selectedIncident.disasterType} |{' '}
+                      {selectedIncident.severityLevel}
+                    </Text>
+                  </View>
+                  <StatusBadge label={selectedIncident.currentStatus} tone="info" />
+                </View>
+
+                {selectedIncident.description ? (
+                  <Text style={styles.bodyText}>{selectedIncident.description}</Text>
+                ) : null}
+
+                <Text style={styles.sectionHeading}>Assigned Response Teams</Text>
+                {selectedIncident.allocations.length === 0 ? (
+                  <Text style={styles.mutedText}>No response teams allocated yet.</Text>
+                ) : (
+                  selectedIncident.allocations.map((alloc) => (
+                    <View key={alloc.teamAllocationId} style={styles.subCard}>
+                      <View style={styles.cardHeader}>
+                        <Text style={styles.subCardTitle}>
+                          {alloc.responderName ?? `Responder #${alloc.allocatedToUserId ?? ''}`}
+                        </Text>
+                        <StatusBadge label={alloc.currentTeamStatus} tone="info" />
+                      </View>
+                      <Text style={styles.cardMeta}>
+                        Allocation Status: {alloc.allocationStatus} | Assigned:{' '}
+                        {formatTimestamp(alloc.addedAt)}
+                      </Text>
+                    </View>
+                  ))
+                )}
+
+                <Text style={styles.sectionHeading}>Incident Status Timeline (FR-SM-04)</Text>
+                {selectedIncident.history.length === 0 ? (
+                  <Text style={styles.mutedText}>No status transitions recorded yet.</Text>
+                ) : (
+                  selectedIncident.history.map((entry) => (
+                    <View key={entry.historyId} style={styles.timelineItem}>
+                      <Text style={styles.subCardTitle}>
+                        {entry.previousStatus
+                          ? `${entry.previousStatus} -> ${entry.statusName}`
+                          : `Initial: ${entry.statusName}`}
+                      </Text>
+                      <Text style={styles.cardMeta}>
+                        Scope: {entry.statusScope} | By:{' '}
+                        {entry.changedByName ?? `User #${entry.changedByUserId ?? 'Staff'}`}
                       </Text>
                       <Text style={styles.cardMeta}>{formatTimestamp(entry.effectedAt)}</Text>
                     </View>
                   ))
                 )}
+
+                {selectedIncident.teamHistory.length > 0 ? (
+                  <>
+                    <Text style={styles.sectionHeading}>Team Deployment & Field Notes</Text>
+                    {selectedIncident.teamHistory.map((entry) => (
+                      <View key={entry.historyId} style={styles.timelineItem}>
+                        <Text style={styles.subCardTitle}>
+                          {entry.previousStatus
+                            ? `${entry.previousStatus} -> ${entry.statusName}`
+                            : `Initial: ${entry.statusName}`}
+                        </Text>
+                        {entry.notes ? <Text style={styles.bodyText}>{entry.notes}</Text> : null}
+                        <Text style={styles.cardMeta}>
+                          By: {entry.changedByName ?? 'Responder'} |{' '}
+                          {formatTimestamp(entry.changedAt)}
+                        </Text>
+                      </View>
+                    ))}
+                  </>
+                ) : null}
               </View>
-            ) : (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Track an Incident</Text>
-                <Text style={styles.mutedText}>
-                  Enter an Incident ID above—or select a linked incident from the Disasters tab—to
-                  inspect live progress and status history.
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* TAB 3: ALLOCATIONS (Government Officer / Admin - FR-SM-02 & US-SM-003) */}
+        {activeTab === 'allocations' ? (
+          <View style={styles.section}>
+            <View style={styles.filterCard}>
+              <Text style={styles.actionTitle}>Optional Dispatch Note</Text>
+              <TextInput
+                onChangeText={setDispatchNotes}
+                placeholder="Add deployment note before updating team dispatch status..."
+                placeholderTextColor="#94A3B8"
+                style={styles.input}
+                value={dispatchNotes}
+              />
+            </View>
+
+            {allocationsLoading ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator accessibilityLabel="Loading authority allocations" />
+              </View>
+            ) : allocationsError ? (
+              <View style={styles.errorCard}>
+                <Text accessibilityRole="alert" style={styles.errorText}>
+                  {allocationsError}
                 </Text>
               </View>
+            ) : allocations.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No authority allocations found.</Text>
+                <Text style={styles.mutedText}>
+                  No incident allocations are currently assigned to this authority.
+                </Text>
+              </View>
+            ) : (
+              allocations.map((alloc) => (
+                <View key={alloc.allocationId} style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <View style={styles.cardTitleGroup}>
+                      <Text style={styles.cardTitle}>{alloc.incidentName}</Text>
+                      <Text style={styles.cardMeta}>
+                        Allocation #{alloc.allocationId} | Incident #{alloc.incidentId} |{' '}
+                        {alloc.disasterType} | Incident Status: {alloc.incidentStatus}
+                      </Text>
+                    </View>
+                    <StatusBadge label={alloc.allocationStatus} tone="warning" />
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Update Allocation Status (US-SM-003)</Text>
+                  <View style={styles.filterRow}>
+                    {ALLOCATION_STATUS_OPTIONS.map((statusOption) => {
+                      const active = alloc.allocationStatus === statusOption;
+                      return (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={submittingAction}
+                          key={statusOption}
+                          onPress={() =>
+                            void handleUpdateAllocation(alloc.allocationId, statusOption)
+                          }
+                          style={[styles.filterChip, active && styles.filterChipActive]}
+                        >
+                          <Text
+                            style={[styles.filterChipText, active && styles.filterChipTextActive]}
+                          >
+                            {statusOption}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.fieldLabel}>Assigned Response Teams</Text>
+                  {alloc.teams.length === 0 ? (
+                    <Text style={styles.mutedText}>No response teams assigned yet.</Text>
+                  ) : (
+                    alloc.teams.map((team) => (
+                      <View key={team.teamAllocationId} style={styles.subCard}>
+                        <View style={styles.cardHeader}>
+                          <Text style={styles.subCardTitle}>
+                            {team.responderName ?? `Team User #${team.allocatedToUserId}`}
+                          </Text>
+                          <StatusBadge label={team.currentTeamStatus} tone="info" />
+                        </View>
+                        <View style={[styles.filterRow, styles.compactTop]}>
+                          {dispatchStatuses.map((st) => (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={submittingAction}
+                              key={st.id}
+                              onPress={() =>
+                                void handleOfficerUpdateTeamStatus(team.teamAllocationId, st.id)
+                              }
+                              style={[
+                                styles.filterChip,
+                                team.currentTeamStatusId === st.id && styles.filterChipActive,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.filterChipText,
+                                  team.currentTeamStatusId === st.id &&
+                                    styles.filterChipTextActive,
+                                ]}
+                              >
+                                {st.name}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      </View>
+                    ))
+                  )}
+                </View>
+              ))
             )}
           </View>
         ) : null}
 
+        {/* TAB 4: RESPONDER ASSIGNMENTS (US-SM-001 & US-SM-002) */}
         {activeTab === 'responder' ? (
           <View style={styles.section}>
-            <View style={styles.searchRow}>
-              <TextInput
-                keyboardType="numeric"
-                onChangeText={setResponderIdInput}
-                placeholder="Enter Responder User ID (e.g. 42)"
-                placeholderTextColor="#94A3B8"
-                style={styles.input}
-                value={responderIdInput}
-              />
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void handleLookupResponder()}
-                style={styles.primaryButton}
-              >
-                <Text style={styles.primaryButtonText}>Load Assignments</Text>
-              </Pressable>
-            </View>
+            {activeActor.role === 'Administrator' ? (
+              <View style={styles.searchRow}>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={setResponderUserIdInput}
+                  placeholder="Responder User ID (e.g. 42)"
+                  placeholderTextColor="#94A3B8"
+                  style={styles.input}
+                  value={responderUserIdInput}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void loadResponderQueue(
+                      Number(responderUserIdInput) || 42,
+                      previewMode,
+                      sampleState,
+                    )
+                  }
+                  style={styles.primaryButton}
+                >
+                  <Text style={styles.primaryButtonText}>Load Queue</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             {assignmentsLoading ? (
               <View style={styles.centerBox}>
@@ -639,47 +1501,90 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                   {assignmentsError}
                 </Text>
               </View>
-            ) : assignments.length > 0 ? (
+            ) : assignments.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No assigned incidents.</Text>
+                <Text style={styles.mutedText}>
+                  This responder currently has no active emergency assignments.
+                </Text>
+              </View>
+            ) : (
               assignments.map((item) => (
                 <View key={item.teamAllocationId} style={styles.card}>
                   <View style={styles.cardHeader}>
                     <View style={styles.cardTitleGroup}>
                       <Text style={styles.cardTitle}>{item.incidentName}</Text>
                       <Text style={styles.cardMeta}>
-                        Incident #{item.incidentId} • {item.disasterType} • {item.severityLevel}
+                        Incident #{item.incidentId} | {item.disasterType} | {item.severityLevel}
                       </Text>
                     </View>
-                    <View style={[styles.badge, styles.statusBadge]}>
-                      <Text style={styles.statusBadgeText}>{item.currentTeamStatus}</Text>
+                    <View style={styles.badgeGroup}>
+                      <StatusBadge
+                        customBackground={item.severityColor || '#475569'}
+                        label={item.severityLevel}
+                      />
+                      <StatusBadge label={item.currentTeamStatus} tone="info" />
                     </View>
                   </View>
+
                   {item.description ? <Text style={styles.bodyText}>{item.description}</Text> : null}
+
                   <Text style={styles.cardMeta}>
-                    Allocation: {item.allocationStatus} • Incident Status: {item.incidentStatus}
-                  </Text>
-                  <Text style={styles.cardMeta}>
+                    Allocation: {item.allocationStatus} | Incident Status: {item.incidentStatus} |
                     Location: {formatCoordinates(item.location)}
                   </Text>
+
+                  <View style={styles.actionBox}>
+                    <Text style={styles.actionTitle}>
+                      Update Operational Status (FR-SM-03 / US-SM-002)
+                    </Text>
+                    <View style={styles.filterRow}>
+                      {teamStatuses.map((st) => {
+                        const selected = selectedIncidentUpdateStatusId === st.id;
+                        return (
+                          <Pressable
+                            accessibilityRole="button"
+                            key={st.id}
+                            onPress={() => setSelectedIncidentUpdateStatusId(st.id)}
+                            style={[styles.filterChip, selected && styles.filterChipActive]}
+                          >
+                            <Text
+                              style={[
+                                styles.filterChipText,
+                                selected && styles.filterChipTextActive,
+                              ]}
+                            >
+                              {st.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <TextInput
+                      onChangeText={setResponderUpdateNotes}
+                      placeholder="Operational progress note (optional)..."
+                      placeholderTextColor="#94A3B8"
+                      style={[styles.input, styles.compactTop]}
+                      value={responderUpdateNotes}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={submittingAction}
+                      onPress={() => void handleResponderUpdateIncident(item.incidentId)}
+                      style={[styles.primaryButton, styles.inlineActionButton]}
+                    >
+                      <Text style={styles.primaryButtonText}>
+                        {submittingAction ? 'Updating...' : 'Save Operational Status'}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
               ))
-            ) : assignmentsSearched ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No assignments found.</Text>
-                <Text style={styles.mutedText}>
-                  This responder currently has no active incident allocations.
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>Responder Assignment Queue</Text>
-                <Text style={styles.mutedText}>
-                  Enter a responder user ID to view assigned incidents, severity, and team status.
-                </Text>
-              </View>
             )}
           </View>
         ) : null}
 
+        {/* TAB 5: STATUS CATALOG (FR-SM-01) */}
         {activeTab === 'catalog' ? (
           <View style={styles.section}>
             <View style={styles.filterRow}>
@@ -700,6 +1605,48 @@ export function StatusMonitoringScreen(): React.JSX.Element {
               })}
             </View>
 
+            {activeActor.role === 'Administrator' ? (
+              <View style={styles.actionBox}>
+                <Text style={styles.actionTitle}>Add Predefined Status (FR-SM-01)</Text>
+                <View style={styles.searchRow}>
+                  <TextInput
+                    onChangeText={setNewStatusName}
+                    placeholder="Status name (e.g. Contained)"
+                    placeholderTextColor="#94A3B8"
+                    style={styles.input}
+                    value={newStatusName}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={submittingAction}
+                    onPress={() => void handleCreateStatusType()}
+                    style={styles.primaryButton}
+                  >
+                    <Text style={styles.primaryButtonText}>Add Status</Text>
+                  </Pressable>
+                </View>
+                <View style={[styles.filterRow, styles.compactTop]}>
+                  {(['Administrator', 'Authorities', 'Team'] as const).map((scope) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      key={scope}
+                      onPress={() => setNewStatusScope(scope)}
+                      style={[styles.filterChip, newStatusScope === scope && styles.filterChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          newStatusScope === scope && styles.filterChipTextActive,
+                        ]}
+                      >
+                        Scope: {scope}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
             {catalogLoading ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator accessibilityLabel="Loading status types" />
@@ -710,23 +1657,38 @@ export function StatusMonitoringScreen(): React.JSX.Element {
                   {catalogError}
                 </Text>
               </View>
-            ) : statusTypes.length === 0 ? (
+            ) : visibleCatalogStatuses.length === 0 ? (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No active status types configured.</Text>
+                <Text style={styles.emptyTitle}>No predefined status types configured.</Text>
                 <Text style={styles.mutedText}>
                   The status_types table currently has 0 rows for this filter.
                 </Text>
               </View>
             ) : (
-              statusTypes.map((statusType) => (
+              visibleCatalogStatuses.map((statusType) => (
                 <View key={statusType.id} style={styles.subCard}>
                   <View style={styles.cardHeader}>
-                    <Text style={styles.subCardTitle}>{statusType.name}</Text>
-                    <View style={[styles.badge, styles.statusBadge]}>
-                      <Text style={styles.statusBadgeText}>{statusType.scope}</Text>
+                    <View style={styles.cardTitleGroup}>
+                      <Text style={styles.subCardTitle}>{statusType.name}</Text>
+                      <Text style={styles.cardMeta}>
+                        Status ID #{statusType.id} | {statusType.isActive ? 'Active' : 'Inactive'}
+                      </Text>
+                    </View>
+                    <View style={styles.badgeGroup}>
+                      <StatusBadge label={statusType.scope} tone="info" />
+                      {activeActor.role === 'Administrator' ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void handleToggleStatusType(statusType)}
+                          style={styles.smallToggleButton}
+                        >
+                          <Text style={styles.smallToggleText}>
+                            {statusType.isActive ? 'Deactivate' : 'Activate'}
+                          </Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   </View>
-                  <Text style={styles.cardMeta}>Status ID #{statusType.id} • Active</Text>
                 </View>
               ))
             )}
@@ -748,7 +1710,7 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
   pageContainer: {
-    maxWidth: 920,
+    maxWidth: 960,
     width: '100%',
   },
   headerCard: {
@@ -756,7 +1718,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     borderRadius: 12,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 14,
     padding: 18,
   },
   headerRow: {
@@ -799,6 +1761,31 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  feedbackBanner: {
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  feedbackSuccess: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#86EFAC',
+  },
+  feedbackError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FCA5A5',
+  },
+  feedbackSuccessText: {
+    color: '#166534',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  feedbackErrorText: {
+    color: '#B91C1C',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   metricsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -829,7 +1816,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   tabButton: {
     backgroundColor: '#FFFFFF',
@@ -851,6 +1838,15 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: '#FFFFFF',
   },
+  filterCard: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 10,
+    marginBottom: 14,
+    padding: 14,
+  },
   section: {
     gap: 12,
   },
@@ -859,7 +1855,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     marginBottom: 6,
-    marginTop: 10,
+    marginTop: 12,
+  },
+  fieldLabel: {
+    color: '#334155',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 6,
+    marginTop: 12,
   },
   card: {
     backgroundColor: '#FFFFFF',
@@ -890,7 +1893,7 @@ const styles = StyleSheet.create({
   cardMeta: {
     color: '#64748B',
     fontSize: 12,
-    marginTop: 3,
+    marginTop: 4,
   },
   bodyText: {
     color: '#334155',
@@ -898,40 +1901,10 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   badgeGroup: {
+    alignItems: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-  },
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  badgeLightText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  statusBadge: {
-    backgroundColor: '#E0F2FE',
-  },
-  statusBadgeText: {
-    color: '#0369A1',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  closureBadge: {
-    backgroundColor: '#DCFCE7',
-  },
-  closureBadgeText: {
-    color: '#15803D',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  closureNote: {
-    color: '#15803D',
-    fontSize: 12,
-    fontWeight: '700',
   },
   metaFooter: {
     flexDirection: 'row',
@@ -949,6 +1922,27 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     padding: 16,
+  },
+  actionBox: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 8,
+    marginTop: 12,
+    padding: 14,
+  },
+  actionTitle: {
+    color: '#0F172A',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  inlineActionButton: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+  },
+  compactTop: {
+    marginTop: 6,
   },
   subCard: {
     backgroundColor: '#F8FAFC',
@@ -1019,6 +2013,19 @@ const styles = StyleSheet.create({
   },
   previewButtonTextActive: {
     color: '#92400E',
+  },
+  smallToggleButton: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#CBD5E1',
+    borderRadius: 6,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  smallToggleText: {
+    color: '#334155',
+    fontSize: 11,
+    fontWeight: '600',
   },
   filterRow: {
     flexDirection: 'row',
