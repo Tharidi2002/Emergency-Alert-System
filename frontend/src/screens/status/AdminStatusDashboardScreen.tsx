@@ -312,7 +312,7 @@ export function AdminStatusDashboardScreen({
         setFeedback({
           kind: 'error',
           message:
-            'Blocked by BR-10: status is derived from active linked incidents until all incidents are closed.',
+            'Status is derived from active linked incidents until all incidents are closed.',
         });
         setSaving(false);
         return;
@@ -494,9 +494,9 @@ export function AdminStatusDashboardScreen({
       subtitle={`${selectedDisaster.disasterType} | Severity: ${selectedDisaster.severityLevel} | Location: ${formatCoordinates(selectedDisaster.location)}`}
       title={selectedDisaster.disasterName}
     >
-      <View className="mt-1.5 gap-2 rounded-xl border border-sky-300 border-l-4 border-l-alertOrange bg-white p-3.5">
+      <View className="mt-1.5 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
         <Text className="text-xs font-extrabold text-cobalt">
-          Direct Status & Closure Control (FR-SM-07 / BR-10)
+          Direct Status & Closure Control
         </Text>
         {selectedDisaster.linkedIncidentCount > 0 && !selectedDisaster.eligibleForClosure ? (
           <Text className="text-sm leading-5 text-slate-500">
@@ -581,7 +581,7 @@ export function AdminStatusDashboardScreen({
     </DetailInspector>
   ) : (
     <InspectorEmptyState
-      description="Select any disaster card on the left to inspect its BR-10 derived status, linked incidents, closure controls, and history."
+      description="Select any disaster card on the left to inspect its derived status, linked incidents, closure controls, and history."
       title="No Disaster Selected"
     />
   );
@@ -655,12 +655,12 @@ export function AdminStatusDashboardScreen({
       }}
     >
       <View className="w-full max-w-[1480px]">
-        <View className="mb-4 rounded-xl border border-slate-200 border-l-4 border-l-cobalt bg-white p-4">
+        <View className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
           <View className="flex-row flex-wrap items-start justify-between gap-3">
             <View className="min-w-[240px] shrink">
               <Text className="text-xl font-extrabold text-cobalt">Disaster Status Oversight</Text>
               <Text className="mt-1 text-xs text-slate-500">
-                Administrator console for BR-10 derived disaster monitoring, closures, and status
+                Administrator console for disaster monitoring, closures, and status
                 catalog management
               </Text>
             </View>
@@ -668,21 +668,21 @@ export function AdminStatusDashboardScreen({
           </View>
 
           <View className="mt-4 flex-row flex-wrap gap-3">
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-cobalt bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{disasters.length}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Disasters</Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-alertOrange bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{totalLinked}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Linked Incidents</Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-sky-600 bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{closureReady}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">
                 Eligible for Closure
               </Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-cobalt bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">
                 {statusTypes.filter((s) => s.isActive).length}
               </Text>
@@ -840,9 +840,9 @@ export function AdminStatusDashboardScreen({
         {activeTab === 'catalog' ? (
           <View className={isWide ? 'w-full flex-row items-start gap-5' : 'w-full gap-3.5'}>
             <View className={isWide ? 'w-[36%] min-w-0 gap-3' : 'gap-3'}>
-              <View className="gap-2.5 rounded-xl border border-sky-300 border-l-4 border-l-alertOrange bg-white p-4">
+              <View className="gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <Text className="text-xs font-extrabold text-cobalt">
-                  Add Predefined Status (FR-SM-01)
+                  Add Predefined Status
                 </Text>
                 <Text className="text-sm text-slate-500">
                   Create operational statuses scoped to Administrators, Authorities, or Response

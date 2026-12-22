@@ -21,10 +21,10 @@ export function IncidentCard({
   return (
     <Pressable
       accessibilityRole="button"
-      className={`rounded-xl border border-l-4 p-4 ${
+      className={`rounded-xl border p-4 ${
         selected
-          ? 'border-cobalt border-l-signalCyan bg-sky-50'
-          : 'border-slate-200 border-l-slate-300 bg-white'
+          ? 'border-cobalt bg-slate-50'
+          : 'border-slate-200 bg-white'
       }`}
       onPress={onPress}
     >
@@ -53,7 +53,7 @@ export function IncidentCard({
           Location: {formatCoordinates(incident.location)} | Recorded:{' '}
           {formatTimestamp(incident.recordedAt)}
         </Text>
-        <Text className={`text-xs ${selected ? 'font-extrabold text-cobalt' : 'font-bold text-sky-600'}`}>
+        <Text className={`text-xs ${selected ? 'font-extrabold text-cobalt' : 'font-bold text-cobalt'}`}>
           {selected ? 'Inspecting' : 'View timeline ->'}
         </Text>
       </View>

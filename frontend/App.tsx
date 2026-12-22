@@ -12,26 +12,22 @@ import type { ActorSession, UserRole } from './src/types/status';
 
 type ShellView = 'portal' | 'health';
 
-const ROLE_CARDS: Record<UserRole, { title: string; summary: string; borderClass: string }> = {
+const ROLE_CARDS: Record<UserRole, { title: string; summary: string }> = {
   Administrator: {
     title: 'Administrator Portal',
-    summary: 'BR-10 derived disaster oversight, standalone closure controls, and status catalog.',
-    borderClass: 'border-t-cobalt',
+    summary: 'Disaster oversight, standalone closure controls, and status catalog.',
   },
   Government_Officer: {
     title: 'Government Officer Portal',
     summary: 'Authority-scoped incident allocations and response team dispatch status updates.',
-    borderClass: 'border-t-sky-600',
   },
   Emergency_Team: {
     title: 'Emergency Responder Portal',
     summary: 'Assigned field incidents, operational status updates, and progress timelines.',
-    borderClass: 'border-t-alertOrange',
   },
   Civilian: {
     title: 'Civilian Public Portal',
     summary: 'Read-only active disasters and sanitized public incident progress tracking.',
-    borderClass: 'border-t-green-700',
   },
 };
 
@@ -55,8 +51,8 @@ export default function App(): React.JSX.Element {
               source={dmeasLogoDark}
             />
             {signedInActor ? (
-              <View className="flex-row items-center gap-2 rounded-full border border-sky-800 bg-cobaltLight px-3 py-1">
-                <View className="h-2 w-2 rounded-full bg-signalCyan" />
+              <View className="flex-row items-center gap-2 rounded-full border border-slate-600 bg-cobaltLight px-3 py-1">
+                <View className="h-2 w-2 rounded-full bg-white" />
                 <Text className="text-xs font-semibold text-white">
                   {signedInActor.displayName} ({signedInActor.role.replace('_', ' ')})
                 </Text>
@@ -71,12 +67,12 @@ export default function App(): React.JSX.Element {
                 className={`rounded-lg border px-3 py-1.5 ${
                   previewMode
                     ? 'border-alertOrange bg-alertOrange'
-                    : 'border-sky-800 bg-cobaltLight'
+                    : 'border-slate-600 bg-cobaltLight'
                 }`}
                 onPress={() => setPreviewMode((prev) => !prev)}
               >
                 <Text className="text-xs font-bold text-white">
-                  {previewMode ? 'Dev Sample Data: ON' : 'Live API'}
+                  {previewMode ? 'Sample Data: ON' : 'Live API'}
                 </Text>
               </Pressable>
             ) : null}
@@ -85,8 +81,8 @@ export default function App(): React.JSX.Element {
               accessibilityRole="button"
               className={`rounded-lg border px-3 py-1.5 ${
                 shellView === 'health'
-                  ? 'border-signalCyan bg-signalCyan'
-                  : 'border-sky-800 bg-cobaltLight'
+                  ? 'border-white bg-white'
+                  : 'border-slate-600 bg-cobaltLight'
               }`}
               onPress={() => setShellView((prev) => (prev === 'health' ? 'portal' : 'health'))}
             >
@@ -113,7 +109,6 @@ export default function App(): React.JSX.Element {
             ) : null}
           </View>
         </View>
-        <View className="h-0.5 w-full bg-signalCyan" />
 
         <View className="flex-1">
           {shellView === 'health' ? (
@@ -137,11 +132,10 @@ export default function App(): React.JSX.Element {
                     source={dmeasLogoStacked}
                   />
                   <Text className="text-center text-2xl font-extrabold text-cobalt">
-                    Module 04 Portal Launcher
+                    DMEAS Portal
                   </Text>
                   <Text className="mt-1.5 max-w-[620px] text-center text-sm text-slate-500">
-                    Temporary dev sign-in shell until Module 07 authentication is connected. Choose
-                    a role workspace below to enter its dedicated screen.
+                    Select a role workspace below to continue.
                   </Text>
                 </View>
 
@@ -151,7 +145,7 @@ export default function App(): React.JSX.Element {
                     return (
                       <Pressable
                         accessibilityRole="button"
-                        className={`rounded-xl border border-slate-200 border-t-4 bg-slate-50 p-4 ${info.borderClass} ${
+                        className={`rounded-xl border border-slate-200 bg-slate-50 p-4 ${
                           isWide ? 'min-w-[300px] basis-[48%] grow' : ''
                         }`}
                         key={preset.role}
@@ -161,13 +155,13 @@ export default function App(): React.JSX.Element {
                         }}
                       >
                         <Text className="text-base font-extrabold text-cobalt">{info.title}</Text>
-                        <Text className="mt-1 text-xs font-bold text-sky-600">
+                        <Text className="mt-1 text-xs font-bold text-slate-600">
                           Sign in as {preset.displayName} (ID #{preset.userId})
                         </Text>
                         <Text className="mt-2 text-sm leading-5 text-slate-700">
                           {info.summary}
                         </Text>
-                        <Text className="mt-3 text-xs font-extrabold text-alertOrange">
+                        <Text className="mt-3 text-xs font-extrabold text-cobalt">
                           Enter Workspace {'->'}
                         </Text>
                       </Pressable>

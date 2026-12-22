@@ -27,7 +27,7 @@ export function StatusTimeline({
       ) : (
         entries.map((entry) => (
           <View
-            className="mt-2 rounded-lg border border-sky-100 border-l-4 border-l-sky-600 bg-white px-3 py-2.5"
+            className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"
             key={entry.historyId}
           >
             <Text className="text-sm font-bold text-slate-800">
@@ -68,7 +68,7 @@ export function TeamNotesTimeline({ entries }: TeamNotesTimelineProps): React.JS
       </Text>
       {entries.map((entry) => (
         <View
-          className="mt-2 rounded-lg border border-sky-100 border-l-4 border-l-sky-600 bg-white px-3 py-2.5"
+          className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"
           key={entry.historyId}
         >
           <Text className="text-sm font-bold text-slate-800">

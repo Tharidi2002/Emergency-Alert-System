@@ -22,11 +22,10 @@ export function DetailInspector({
   children,
 }: DetailInspectorProps): React.JSX.Element {
   return (
-    <View className="overflow-hidden rounded-xl border-2 border-cobalt bg-[#EAF3FB]">
-      <View className="h-1 w-full bg-signalCyan" />
+    <View className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <View className="flex-row flex-wrap items-start justify-between gap-2.5 bg-cobalt px-4 py-3.5">
         <View className="shrink">
-          <Text className="text-[11px] font-bold uppercase tracking-wider text-signalCyan">
+          <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
             {eyebrow}
           </Text>
           <Text className="mt-0.5 text-lg font-extrabold text-white">{title}</Text>
@@ -37,7 +36,7 @@ export function DetailInspector({
           {onClose ? (
             <Pressable
               accessibilityRole="button"
-              className="rounded-lg border border-sky-800 bg-cobaltLight px-2.5 py-1.5"
+              className="rounded-lg border border-slate-600 bg-cobaltLight px-2.5 py-1.5"
               onPress={onClose}
             >
               <Text className="text-xs font-bold text-white">Close</Text>
@@ -65,7 +64,7 @@ export function InspectorEmptyState({
 }: InspectorEmptyStateProps): React.JSX.Element {
   if (loading) {
     return (
-      <View className="min-h-[240px] items-center justify-center gap-2 rounded-xl border border-dashed border-sky-300 bg-[#F5F9FD] p-7">
+      <View className="min-h-[240px] items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white p-7">
         <ActivityIndicator accessibilityLabel={loadingLabel} color="#0A2540" />
         <Text className="text-sm text-slate-500">Loading details...</Text>
       </View>
@@ -73,7 +72,7 @@ export function InspectorEmptyState({
   }
 
   return (
-    <View className="min-h-[240px] items-center justify-center rounded-xl border border-dashed border-sky-300 bg-[#F5F9FD] p-7">
+    <View className="min-h-[240px] items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-7">
       <Text className="mb-1.5 text-center text-base font-bold text-cobalt">{title}</Text>
       <Text className="max-w-[340px] text-center text-sm text-slate-500">{description}</Text>
     </View>

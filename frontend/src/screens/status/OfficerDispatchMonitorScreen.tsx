@@ -541,7 +541,7 @@ export function OfficerDispatchMonitorScreen({
       }}
     >
       <View className="w-full max-w-[1480px]">
-        <View className="mb-4 rounded-xl border border-slate-200 border-l-4 border-l-cobalt bg-white p-4">
+        <View className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
           <View className="flex-row flex-wrap items-start justify-between gap-3">
             <View className="min-w-[240px] shrink">
               <Text className="text-xl font-extrabold text-cobalt">
@@ -556,17 +556,17 @@ export function OfficerDispatchMonitorScreen({
           </View>
 
           <View className="mt-4 flex-row flex-wrap gap-3">
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-cobalt bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{allocations.length}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">
                 Authority Allocations
               </Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-alertOrange bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{activeCount}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Active / Assigned</Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-sky-600 bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{deployedTeams}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Response Teams</Text>
             </View>
@@ -649,7 +649,7 @@ export function OfficerDispatchMonitorScreen({
               ) : (
                 allocations.map((alloc) => (
                   <View
-                    className="rounded-xl border border-slate-200 border-l-4 border-l-slate-300 bg-white p-4"
+                    className="rounded-xl border border-slate-200 bg-white p-4"
                     key={alloc.allocationId}
                   >
                     <View className="flex-row flex-wrap items-start justify-between gap-2">
@@ -669,7 +669,7 @@ export function OfficerDispatchMonitorScreen({
                     </View>
 
                     <Text className="mb-1.5 mt-3 text-xs font-bold text-slate-700">
-                      Update Allocation Status (US-SM-003)
+                      Update Allocation Status
                     </Text>
                     <View className="flex-row flex-wrap gap-2">
                       {ALLOCATION_OPTIONS.map((option) => {
@@ -758,7 +758,7 @@ export function OfficerDispatchMonitorScreen({
                 subtitle="Attached automatically to your next team status change"
                 title="Deployment Note & Guide"
               >
-                <View className="gap-2 rounded-xl border border-sky-300 border-l-4 border-l-alertOrange bg-white p-3.5">
+                <View className="gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                   <Text className="text-xs font-extrabold text-cobalt">Optional Dispatch Note</Text>
                   <TextInput
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
@@ -773,7 +773,7 @@ export function OfficerDispatchMonitorScreen({
 
                 <View className="mt-2.5 rounded-lg border border-slate-300 bg-white p-3">
                   <Text className="text-sm font-bold text-slate-800">
-                    Allocation Lifecycle (FR-SM-02)
+                    Allocation Lifecycle
                   </Text>
                   <Text className="mt-1 text-xs text-slate-500">
                     Assigned {'->'} Accepted {'->'} Active {'->'} Released / Cancelled. Changes

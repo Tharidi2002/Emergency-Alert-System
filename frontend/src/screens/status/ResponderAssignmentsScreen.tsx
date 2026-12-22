@@ -329,7 +329,7 @@ export function ResponderAssignmentsScreen({
       }}
     >
       <View className="w-full max-w-[1480px]">
-        <View className="mb-4 rounded-xl border border-slate-200 border-l-4 border-l-cobalt bg-white p-4">
+        <View className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
           <View className="flex-row flex-wrap items-start justify-between gap-3">
             <View className="min-w-[240px] shrink">
               <Text className="text-xl font-extrabold text-cobalt">
@@ -343,17 +343,17 @@ export function ResponderAssignmentsScreen({
           </View>
 
           <View className="mt-4 flex-row flex-wrap gap-3">
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-cobalt bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{assignments.length}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">
                 Assigned Incidents
               </Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-alertOrange bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{activeCount}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Active Tasks</Text>
             </View>
-            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 border-t-4 border-t-sky-600 bg-slate-50 px-3.5 py-3">
+            <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
               <Text className="text-2xl font-extrabold text-cobalt">{completedCount}</Text>
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">
                 Resolved / Closed
@@ -413,10 +413,10 @@ export function ResponderAssignmentsScreen({
 
                 return (
                   <View
-                    className={`rounded-xl border border-l-4 p-4 ${
+                    className={`rounded-xl border p-4 ${
                       isSelected
-                        ? 'border-cobalt border-l-signalCyan bg-sky-50'
-                        : 'border-slate-200 border-l-slate-300 bg-white'
+                        ? 'border-cobalt bg-slate-50'
+                        : 'border-slate-200 bg-white'
                     }`}
                     key={item.teamAllocationId}
                   >
@@ -452,9 +452,9 @@ export function ResponderAssignmentsScreen({
                       Location: {formatCoordinates(item.location)}
                     </Text>
 
-                    <View className="mt-3 gap-2 rounded-xl border border-sky-300 border-l-4 border-l-alertOrange bg-white p-3.5">
+                    <View className="mt-3 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                       <Text className="text-xs font-extrabold text-cobalt">
-                        Update Operational Status (FR-SM-03 / US-SM-002)
+                        Update Operational Status
                       </Text>
                       <View className="flex-row flex-wrap gap-2">
                         {teamStatuses.map((st) => {

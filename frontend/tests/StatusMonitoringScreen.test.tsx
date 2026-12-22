@@ -193,7 +193,7 @@ describe('Module 04 Dedicated Role Screens', () => {
 
     render(<OfficerDispatchMonitorScreen actor={OFFICER_ACTOR} />);
 
-    expect(await screen.findByText('Update Allocation Status (US-SM-003)')).toBeTruthy();
+    expect(await screen.findByText('Update Allocation Status')).toBeTruthy();
     expect(screen.queryByText('Status Catalog')).toBeNull();
 
     fireEvent.press(screen.getByText('Active'));

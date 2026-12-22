@@ -32,7 +32,7 @@ export function StatusScreen(): React.JSX.Element {
 
   return (
     <View className="flex-1 items-center justify-center bg-[#EDF2F7] p-6">
-      <View className="w-full max-w-[460px] items-center rounded-2xl border border-slate-200 border-t-4 border-t-cobalt bg-white p-7">
+      <View className="w-full max-w-[460px] items-center rounded-2xl border border-slate-200 bg-white p-7">
         <Image
           accessibilityLabel="DMEAS Logo"
           className="mb-4" style={{ width: 210, height: 54 }}

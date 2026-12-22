@@ -362,14 +362,14 @@ export function CivilianIncidentProgressScreen({
       }}
     >
       <View className="w-full max-w-[1480px]">
-        <View className="mb-4 rounded-xl border border-slate-200 border-l-4 border-l-cobalt bg-white p-4">
+        <View className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
           <View className="flex-row flex-wrap items-start justify-between gap-3">
             <View className="min-w-[240px] shrink">
               <Text className="text-xl font-extrabold text-cobalt">
                 Emergency Status & Incident Progress
               </Text>
               <Text className="mt-1 text-xs text-slate-500">
-                Public view of verified disasters and real-time response progress (FR-SM-05)
+                Public view of verified disasters and real-time response progress
               </Text>
             </View>
             <LiveStatusBadge state={liveState} />
