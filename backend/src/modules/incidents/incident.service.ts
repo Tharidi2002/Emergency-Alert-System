@@ -63,3 +63,35 @@ export async function createIncident(incident: NewIncident, userId: number): Pro
   );
   return result.insertId;
 }
+
+// One disaster type with its own severity levels, for the report form.
+export interface DisasterTypeOption {
+  id: number;
+  name: string;
+  severities: { id: number; name: string }[];
+}
+
+// Gets the active disaster types and their severity levels. It only reads.
+export async function getReportOptions(): Promise<DisasterTypeOption[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT d.DT_ID, d.TypeName, s.SL_ID, s.Level_Name
+     FROM disaster_types d
+     JOIN severity_levels s ON s.DT_ID = d.DT_ID
+     WHERE d.Status = 1
+     ORDER BY d.TypeName, s.Level_No`,
+  );
+
+  // The database returns one row per severity, so group the rows by disaster type.
+  const types = new Map<number, DisasterTypeOption>();
+  for (const row of rows) {
+    // Use the type if we already have it. If not, start a new one.
+    const type: DisasterTypeOption = types.get(row.DT_ID) ?? {
+      id: row.DT_ID,
+      name: row.TypeName,
+      severities: [],
+    };
+    type.severities.push({ id: row.SL_ID, name: row.Level_Name });
+    types.set(row.DT_ID, type);
+  }
+  return [...types.values()];
+}
