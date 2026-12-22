@@ -7,6 +7,7 @@ import {
   getIncidentList,
   getIncidentProgress,
   getResponderAssignments,
+  getStatusStream,
   getStatusTypes,
   patchAllocationStatus,
   patchDisasterStatus,
@@ -19,6 +20,9 @@ import {
 const statusRouter = Router();
 
 statusRouter.use(attachActorContext);
+
+// Real-time SSE stream for live status sync across open screens
+statusRouter.get('/stream', getStatusStream);
 
 // FR-SM-01: Predefined status catalog
 statusRouter.get('/types', getStatusTypes);

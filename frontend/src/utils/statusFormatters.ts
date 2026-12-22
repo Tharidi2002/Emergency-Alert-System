@@ -2,25 +2,25 @@ import axios from 'axios';
 import type { BadgeTone } from '../components/StatusBadge';
 import type { AllocationStatusValue, Coordinates } from '../types/status';
 
-export function getErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { error?: unknown } | undefined;
+export function getErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError(err)) {
+    const data = err.response?.data as { error?: unknown } | undefined;
     if (typeof data?.error === 'string' && data.error.trim().length > 0) {
       return data.error;
     }
   }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
+  if (err instanceof Error && err.message.trim().length > 0) {
+    return err.message;
   }
   return fallback;
 }
 
-export function formatTimestamp(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoString;
+export function formatTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
   }
-  return parsed.toLocaleString();
+  return date.toLocaleString();
 }
 
 export function formatCoordinates(location: Coordinates | null): string {

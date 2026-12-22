@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { useWindowDimensions, View } from 'react-native';
-import { statusStyles as styles } from './statusStyles';
 
 export const WIDE_BREAKPOINT = 960;
 
@@ -10,11 +9,6 @@ interface SplitWorkspaceProps {
   hasActiveDetail: boolean;
 }
 
-/**
- * Uses the full desktop viewport width with side-by-side Master + Inspector panes.
- * On narrower mobile viewports, elevates an active Inspector panel above the list
- * so details are immediately visible without scrolling past all list cards.
- */
 export function SplitWorkspace({
   master,
   detail,
@@ -25,17 +19,17 @@ export function SplitWorkspace({
 
   if (isWide) {
     return (
-      <View style={styles.splitRow}>
-        <View style={styles.masterPaneWide}>{master}</View>
-        <View style={styles.detailPaneWide}>{detail}</View>
+      <View className="w-full flex-row items-start gap-5">
+        <View className="min-w-0 flex-1 gap-3">{master}</View>
+        <View className="w-[45%] min-w-0 gap-3">{detail}</View>
       </View>
     );
   }
 
   return (
-    <View style={styles.splitColumn}>
+    <View className="w-full gap-3.5">
       {hasActiveDetail ? detail : null}
-      <View style={styles.section}>{master}</View>
+      <View className="gap-3">{master}</View>
     </View>
   );
 }

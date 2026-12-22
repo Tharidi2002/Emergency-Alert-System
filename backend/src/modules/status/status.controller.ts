@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { ActorContext, RequestWithActor } from '../../middlewares/roleContext';
 import { HttpError } from '../../utils/httpError';
+import { broadcastStatusChange, subscribeStatusStream } from './status.events';
 import {
   createStatusType,
   getDisasterStatusById,
@@ -77,6 +78,10 @@ function parseOptionalNotes(rawValue: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function getStatusStream(request: Request, response: Response): void {
+  subscribeStatusStream(request, response);
+}
+
 export async function getStatusTypes(
   request: Request,
   response: Response,
@@ -127,6 +132,11 @@ export async function postStatusType(
       scope: rawScope as StatusScope,
       isActive: rawIsActive as boolean | undefined,
     });
+    broadcastStatusChange({
+      entityType: 'status_type',
+      entityId: created.id,
+      changedAt: new Date().toISOString(),
+    });
     response.status(201).json(created);
   } catch (error) {
     next(error);
@@ -146,6 +156,11 @@ export async function patchStatusTypeState(
     }
 
     const updated = await updateStatusTypeState(statusId, body.isActive);
+    broadcastStatusChange({
+      entityType: 'status_type',
+      entityId: updated.id,
+      changedAt: new Date().toISOString(),
+    });
     response.status(200).json(updated);
   } catch (error) {
     next(error);
@@ -210,6 +225,11 @@ export async function patchDisasterStatus(
     const statusId = parsePositiveId(body?.statusId, 'statusId');
 
     const result = await updateDisasterStatus(disasterId, statusId, actor);
+    broadcastStatusChange({
+      entityType: 'disaster',
+      entityId: result.entityId,
+      changedAt: result.changedAt,
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);
@@ -266,6 +286,11 @@ export async function patchIncidentStatus(
     const notes = parseOptionalNotes(body?.notes);
 
     const result = await updateIncidentOperationalStatus(incidentId, { statusId, notes }, actor);
+    broadcastStatusChange({
+      entityType: 'incident',
+      entityId: result.entityId,
+      changedAt: result.changedAt,
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);
@@ -331,6 +356,11 @@ export async function patchAllocationStatus(
       rawStatus as AllocationStatusValue,
       actor,
     );
+    broadcastStatusChange({
+      entityType: 'allocation',
+      entityId: result.entityId,
+      changedAt: result.changedAt,
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);
@@ -350,6 +380,11 @@ export async function patchTeamAllocationStatus(
     const notes = parseOptionalNotes(body?.notes);
 
     const result = await updateTeamAllocationStatus(teamAllocationId, { statusId, notes }, actor);
+    broadcastStatusChange({
+      entityType: 'team_allocation',
+      entityId: result.entityId,
+      changedAt: result.changedAt,
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);

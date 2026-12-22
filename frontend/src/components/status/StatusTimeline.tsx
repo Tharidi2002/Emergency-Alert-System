@@ -5,7 +5,6 @@ import type {
   TeamStatusHistoryItem,
 } from '../../types/status';
 import { formatTimestamp } from '../../utils/statusFormatters';
-import { statusStyles as styles } from './statusStyles';
 
 interface StatusTimelineProps {
   heading: string;
@@ -20,23 +19,32 @@ export function StatusTimeline({
 }: StatusTimelineProps): React.JSX.Element {
   return (
     <>
-      <Text style={styles.sectionHeading}>{heading}</Text>
+      <Text className="mb-1.5 mt-3.5 text-xs font-extrabold uppercase tracking-wide text-cobalt">
+        {heading}
+      </Text>
       {entries.length === 0 ? (
-        <Text style={styles.mutedText}>{emptyText}</Text>
+        <Text className="text-sm text-slate-500">{emptyText}</Text>
       ) : (
         entries.map((entry) => (
-          <View key={entry.historyId} style={styles.timelineItem}>
-            <Text style={styles.subCardTitle}>
+          <View
+            className="mt-2 rounded-lg border border-sky-100 border-l-4 border-l-sky-600 bg-white px-3 py-2.5"
+            key={entry.historyId}
+          >
+            <Text className="text-sm font-bold text-slate-800">
               {entry.previousStatus
                 ? `${entry.previousStatus} -> ${entry.statusName}`
                 : `Initial: ${entry.statusName}`}
             </Text>
-            <Text style={styles.cardMeta}>
+            <Text className="mt-1 text-xs text-slate-500">
               Scope: {entry.statusScope} | By:{' '}
               {entry.changedByName ??
-                (entry.changedByUserId !== null ? `User #${entry.changedByUserId}` : 'Authorized Staff')}
+                (entry.changedByUserId !== null
+                  ? `User #${entry.changedByUserId}`
+                  : 'Authorized Staff')}
             </Text>
-            <Text style={styles.cardMeta}>{formatTimestamp(entry.effectedAt)}</Text>
+            <Text className="mt-0.5 text-xs text-slate-500">
+              {formatTimestamp(entry.effectedAt)}
+            </Text>
           </View>
         ))
       )}
@@ -55,16 +63,23 @@ export function TeamNotesTimeline({ entries }: TeamNotesTimelineProps): React.JS
 
   return (
     <>
-      <Text style={styles.sectionHeading}>Team Deployment & Field Notes</Text>
+      <Text className="mb-1.5 mt-3.5 text-xs font-extrabold uppercase tracking-wide text-cobalt">
+        Team Deployment & Field Notes
+      </Text>
       {entries.map((entry) => (
-        <View key={entry.historyId} style={styles.timelineItem}>
-          <Text style={styles.subCardTitle}>
+        <View
+          className="mt-2 rounded-lg border border-sky-100 border-l-4 border-l-sky-600 bg-white px-3 py-2.5"
+          key={entry.historyId}
+        >
+          <Text className="text-sm font-bold text-slate-800">
             {entry.previousStatus
               ? `${entry.previousStatus} -> ${entry.statusName}`
               : `Initial: ${entry.statusName}`}
           </Text>
-          {entry.notes ? <Text style={styles.bodyText}>{entry.notes}</Text> : null}
-          <Text style={styles.cardMeta}>
+          {entry.notes ? (
+            <Text className="mt-1.5 text-sm leading-5 text-slate-700">{entry.notes}</Text>
+          ) : null}
+          <Text className="mt-1 text-xs text-slate-500">
             By: {entry.changedByName ?? 'Responder'} | {formatTimestamp(entry.changedAt)}
           </Text>
         </View>

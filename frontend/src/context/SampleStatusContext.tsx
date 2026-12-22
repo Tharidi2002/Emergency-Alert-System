@@ -7,18 +7,14 @@ interface SampleStatusContextValue {
   resetSampleState: () => void;
 }
 
-const DEFAULT_FALLBACK_STATE = createInitialSampleState();
+const DEFAULT_STATE = createInitialSampleState();
 
 const SampleStatusContext = createContext<SampleStatusContextValue>({
-  sampleState: DEFAULT_FALLBACK_STATE,
+  sampleState: DEFAULT_STATE,
   setSampleState: () => undefined,
   resetSampleState: () => undefined,
 });
 
-/**
- * Optional dev-only provider so cross-role preview changes persist across portal switches
- * while the shared database is empty. Not required when screens run in live API mode.
- */
 export function SampleStatusProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [sampleState, setSampleState] = useState<SampleStatusState>(() =>
     createInitialSampleState(),

@@ -12,11 +12,12 @@ import { DetailInspector, InspectorEmptyState } from '../../components/status/De
 import { DisasterCard } from '../../components/status/DisasterCard';
 import { FilterBar, type SeverityFilter } from '../../components/status/FilterBar';
 import { IncidentCard } from '../../components/status/IncidentCard';
+import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
 import { SplitWorkspace, WIDE_BREAKPOINT } from '../../components/status/SplitWorkspace';
 import { StatusTimeline } from '../../components/status/StatusTimeline';
-import { statusStyles as styles } from '../../components/status/statusStyles';
 import { extractSampleIncidentList } from '../../constants/sampleStatusData';
 import { useSampleStatus } from '../../context/SampleStatusContext';
+import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import {
   getDisasterStatusById,
   getDisasterStatuses,
@@ -39,7 +40,7 @@ import type { RoleStatusScreenProps } from './AdminStatusDashboardScreen';
 
 type CivilianTab = 'disasters' | 'incidents';
 
-function sanitizeForCivilian(detail: IncidentProgressDetail): IncidentProgressDetail {
+function hideInternalFields(detail: IncidentProgressDetail): IncidentProgressDetail {
   return {
     ...detail,
     allocations: detail.allocations.map((alloc) => ({
@@ -78,75 +79,89 @@ export function CivilianIncidentProgressScreen({
   const [incidentsLoading, setIncidentsLoading] = useState(false);
   const [incidentsError, setIncidentsError] = useState<string | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<IncidentProgressDetail | null>(null);
-  const [incidentDetailLoading, setIncidentDetailLoading] = useState(false);
+  const [incidentLoading, setIncidentLoading] = useState(false);
 
-  const loadDisasters = useCallback(async (): Promise<void> => {
-    setDisastersLoading(true);
-    setDisastersError(null);
+  const loadDisasters = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!silent) {
+        setDisastersLoading(true);
+      }
+      setDisastersError(null);
 
-    if (previewMode) {
-      const needle = searchQuery.trim().toLowerCase();
-      setDisasters(
-        Object.values(sampleState.disasters).filter((item) => {
-          const matchesSearch =
-            needle.length === 0 ||
-            `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
-              .toLowerCase()
-              .includes(needle);
-          const matchesSeverity = severityFilter === 'All' || item.severityLevel === severityFilter;
-          return matchesSearch && matchesSeverity;
-        }),
-      );
-      setDisastersLoading(false);
-      return;
-    }
+      if (previewMode) {
+        const q = searchQuery.trim().toLowerCase();
+        setDisasters(
+          Object.values(sampleState.disasters).filter((item) => {
+            const textMatch =
+              q.length === 0 ||
+              `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
+                .toLowerCase()
+                .includes(q);
+            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
+            return textMatch && sevMatch;
+          }),
+        );
+        setDisastersLoading(false);
+        return;
+      }
 
-    try {
-      const response = await getDisasterStatuses({
-        search: searchQuery.trim() || undefined,
-        severity: severityFilter === 'All' ? undefined : severityFilter,
-      });
-      setDisasters(response.items);
-    } catch (error) {
-      setDisasters([]);
-      setDisastersError(getErrorMessage(error, 'Unable to load public disaster status updates.'));
-    } finally {
-      setDisastersLoading(false);
-    }
-  }, [previewMode, sampleState.disasters, searchQuery, severityFilter]);
+      try {
+        const res = await getDisasterStatuses({
+          search: searchQuery.trim() || undefined,
+          severity: severityFilter === 'All' ? undefined : severityFilter,
+        });
+        setDisasters(res.items);
+      } catch (err) {
+        if (!silent) {
+          setDisasters([]);
+          setDisastersError(getErrorMessage(err, 'Unable to load public disaster status updates.'));
+        }
+      } finally {
+        setDisastersLoading(false);
+      }
+    },
+    [previewMode, sampleState.disasters, searchQuery, severityFilter],
+  );
 
-  const loadIncidents = useCallback(async (): Promise<void> => {
-    setIncidentsLoading(true);
-    setIncidentsError(null);
+  const loadIncidents = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!silent) {
+        setIncidentsLoading(true);
+      }
+      setIncidentsError(null);
 
-    if (previewMode) {
-      const needle = searchQuery.trim().toLowerCase();
-      setIncidents(
-        extractSampleIncidentList(sampleState).filter((item) => {
-          const matchesSearch =
-            needle.length === 0 ||
-            `${item.name} ${item.disasterType} ${item.currentStatus}`.toLowerCase().includes(needle);
-          const matchesSeverity = severityFilter === 'All' || item.severityLevel === severityFilter;
-          return matchesSearch && matchesSeverity;
-        }),
-      );
-      setIncidentsLoading(false);
-      return;
-    }
+      if (previewMode) {
+        const q = searchQuery.trim().toLowerCase();
+        setIncidents(
+          extractSampleIncidentList(sampleState).filter((item) => {
+            const textMatch =
+              q.length === 0 ||
+              `${item.name} ${item.disasterType} ${item.currentStatus}`.toLowerCase().includes(q);
+            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
+            return textMatch && sevMatch;
+          }),
+        );
+        setIncidentsLoading(false);
+        return;
+      }
 
-    try {
-      const response = await getIncidents({
-        search: searchQuery.trim() || undefined,
-        severity: severityFilter === 'All' ? undefined : severityFilter,
-      });
-      setIncidents(response.items);
-    } catch (error) {
-      setIncidents([]);
-      setIncidentsError(getErrorMessage(error, 'Unable to load incident progress.'));
-    } finally {
-      setIncidentsLoading(false);
-    }
-  }, [previewMode, sampleState, searchQuery, severityFilter]);
+      try {
+        const res = await getIncidents({
+          search: searchQuery.trim() || undefined,
+          severity: severityFilter === 'All' ? undefined : severityFilter,
+        });
+        setIncidents(res.items);
+      } catch (err) {
+        if (!silent) {
+          setIncidents([]);
+          setIncidentsError(getErrorMessage(err, 'Unable to load incident progress.'));
+        }
+      } finally {
+        setIncidentsLoading(false);
+      }
+    },
+    [previewMode, sampleState, searchQuery, severityFilter],
+  );
 
   useEffect(() => {
     void loadDisasters();
@@ -158,7 +173,26 @@ export function CivilianIncidentProgressScreen({
     }
   }, [activeTab, loadIncidents]);
 
-  const handleSelectDisaster = async (disasterId: number): Promise<void> => {
+  const syncFromServer = useCallback((): void => {
+    void loadDisasters(true);
+    if (activeTab === 'incidents') {
+      void loadIncidents(true);
+    }
+    if (selectedDisaster) {
+      void getDisasterStatusById(selectedDisaster.disasterId)
+        .then((detail) => setSelectedDisaster(detail))
+        .catch(() => undefined);
+    }
+    if (selectedIncident) {
+      void getIncidentProgress(selectedIncident.incidentId, actor)
+        .then((detail) => setSelectedIncident(detail))
+        .catch(() => undefined);
+    }
+  }, [activeTab, actor, loadDisasters, loadIncidents, selectedDisaster, selectedIncident]);
+
+  const liveState = useLiveStatusSync(syncFromServer, previewMode);
+
+  const openDisaster = async (disasterId: number): Promise<void> => {
     setDetailLoading(true);
 
     if (previewMode) {
@@ -177,13 +211,13 @@ export function CivilianIncidentProgressScreen({
     }
   };
 
-  const handleSelectIncident = async (incidentId: number): Promise<void> => {
-    setIncidentDetailLoading(true);
+  const openIncident = async (incidentId: number): Promise<void> => {
+    setIncidentLoading(true);
 
     if (previewMode) {
       const found = sampleState.incidents[incidentId];
-      setSelectedIncident(found ? sanitizeForCivilian(found) : null);
-      setIncidentDetailLoading(false);
+      setSelectedIncident(found ? hideInternalFields(found) : null);
+      setIncidentLoading(false);
       return;
     }
 
@@ -193,11 +227,11 @@ export function CivilianIncidentProgressScreen({
     } catch {
       setSelectedIncident(null);
     } finally {
-      setIncidentDetailLoading(false);
+      setIncidentLoading(false);
     }
   };
 
-  const disasterInspectorNode = detailLoading ? (
+  const disasterDetailPanel = detailLoading ? (
     <InspectorEmptyState
       description="Loading reported incidents for this emergency."
       loading
@@ -217,33 +251,35 @@ export function CivilianIncidentProgressScreen({
       title={selectedDisaster.disasterName}
     >
       {selectedDisaster.description ? (
-        <Text style={styles.bodyText}>{selectedDisaster.description}</Text>
+        <Text className="mt-1 text-sm leading-5 text-slate-700">
+          {selectedDisaster.description}
+        </Text>
       ) : null}
 
-      <Text style={styles.sectionHeading}>
+      <Text className="mb-1.5 mt-3.5 text-xs font-extrabold uppercase tracking-wide text-cobalt">
         Reported Incidents ({selectedDisaster.incidents.length})
       </Text>
       {selectedDisaster.incidents.length === 0 ? (
-        <Text style={styles.mutedText}>
+        <Text className="text-sm text-slate-500">
           Monitoring is underway. No separate field incidents are listed yet.
         </Text>
       ) : (
         selectedDisaster.incidents.map((incident) => (
           <Pressable
             accessibilityRole="button"
+            className="mt-2 rounded-lg border border-slate-300 bg-white p-3"
             key={incident.incidentId}
             onPress={() => {
               setActiveTab('incidents');
-              void handleSelectIncident(incident.incidentId);
+              void openIncident(incident.incidentId);
             }}
-            style={styles.subCard}
           >
-            <View style={styles.cardHeader}>
-              <Text style={styles.subCardTitle}>{incident.name}</Text>
+            <View className="flex-row flex-wrap items-start justify-between gap-2">
+              <Text className="text-sm font-bold text-slate-800">{incident.name}</Text>
               <StatusBadge label={incident.status} tone={getStatusBadgeTone(incident.status)} />
             </View>
-            <Text style={styles.cardMeta}>
-              Severity: {incident.severityLevel} | Tap to track response progress -&gt;
+            <Text className="mt-1 text-xs text-slate-500">
+              Severity: {incident.severityLevel} | Tap to track response progress {'->'}
             </Text>
           </Pressable>
         ))
@@ -256,7 +292,7 @@ export function CivilianIncidentProgressScreen({
     />
   );
 
-  const incidentInspectorNode = incidentDetailLoading ? (
+  const incidentDetailPanel = incidentLoading ? (
     <InspectorEmptyState
       description="Loading response status and progress timeline."
       loading
@@ -273,22 +309,29 @@ export function CivilianIncidentProgressScreen({
       title={selectedIncident.name}
     >
       {selectedIncident.description ? (
-        <Text style={styles.bodyText}>{selectedIncident.description}</Text>
+        <Text className="mt-1 text-sm leading-5 text-slate-700">
+          {selectedIncident.description}
+        </Text>
       ) : null}
 
-      <Text style={styles.cardMeta}>
+      <Text className="mt-1.5 text-xs text-slate-500">
         Location: {formatCoordinates(selectedIncident.location)} | Reported:{' '}
         {formatTimestamp(selectedIncident.recordedAt)}
       </Text>
 
-      <Text style={styles.sectionHeading}>Response Status</Text>
+      <Text className="mb-1.5 mt-3.5 text-xs font-extrabold uppercase tracking-wide text-cobalt">
+        Response Status
+      </Text>
       {selectedIncident.allocations.length === 0 ? (
-        <Text style={styles.mutedText}>Awaiting emergency team deployment.</Text>
+        <Text className="text-sm text-slate-500">Awaiting emergency team deployment.</Text>
       ) : (
         selectedIncident.allocations.map((alloc) => (
-          <View key={alloc.teamAllocationId} style={styles.subCard}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.subCardTitle}>
+          <View
+            className="mt-2 rounded-lg border border-slate-300 bg-white p-3"
+            key={alloc.teamAllocationId}
+          >
+            <View className="flex-row flex-wrap items-start justify-between gap-2">
+              <Text className="text-sm font-bold text-slate-800">
                 {alloc.responderName ?? 'Assigned Response Team'}
               </Text>
               <StatusBadge
@@ -304,57 +347,58 @@ export function CivilianIncidentProgressScreen({
     </DetailInspector>
   ) : (
     <InspectorEmptyState
-      description="Select an incident on the left to view live response status and chronological progress updates."
+      description="Select an incident on the left to view live response status and progress updates."
       title="Select an Incident"
     />
   );
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.scrollContent, isWide && styles.scrollContentWide]}
-      style={styles.screen}
+      className="flex-1 bg-[#EDF2F7]"
+      contentContainerStyle={{
+        alignItems: 'center',
+        paddingHorizontal: isWide ? 28 : 16,
+        paddingVertical: isWide ? 22 : 18,
+      }}
     >
-      <View style={styles.pageContainer}>
-        <View style={styles.headerCard}>
-          <View style={styles.headerRow}>
-            <View style={styles.headerTitleBlock}>
-              <Text style={styles.title}>Emergency Status & Incident Progress</Text>
-              <Text style={styles.subtitle}>
+      <View className="w-full max-w-[1480px]">
+        <View className="mb-4 rounded-xl border border-slate-200 border-l-4 border-l-cobalt bg-white p-4">
+          <View className="flex-row flex-wrap items-start justify-between gap-3">
+            <View className="min-w-[240px] shrink">
+              <Text className="text-xl font-extrabold text-cobalt">
+                Emergency Status & Incident Progress
+              </Text>
+              <Text className="mt-1 text-xs text-slate-500">
                 Public view of verified disasters and real-time response progress (FR-SM-05)
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                void loadDisasters();
-                if (activeTab === 'incidents') {
-                  void loadIncidents();
-                }
-              }}
-              style={styles.primaryButton}
-            >
-              <Text style={styles.primaryButtonText}>Refresh</Text>
-            </Pressable>
+            <LiveStatusBadge state={liveState} />
           </View>
         </View>
 
-        <View style={styles.tabBar}>
+        <View className="mb-4 flex-row flex-wrap gap-2">
           {(
             [
               { id: 'disasters', label: 'Active Disasters' },
               { id: 'incidents', label: 'Incident Progress' },
             ] as const
           ).map((tab) => {
-            const selected = activeTab === tab.id;
+            const active = activeTab === tab.id;
             return (
               <Pressable
                 accessibilityRole="tab"
-                accessibilityState={{ selected }}
+                accessibilityState={{ selected: active }}
+                className={`rounded-lg border px-4 py-2 ${
+                  active ? 'border-cobalt bg-cobalt' : 'border-slate-300 bg-white'
+                }`}
                 key={tab.id}
                 onPress={() => setActiveTab(tab.id)}
-                style={[styles.tabButton, selected && styles.tabButtonActive]}
               >
-                <Text style={[styles.tabText, selected && styles.tabTextActive]}>{tab.label}</Text>
+                <Text
+                  className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}
+                >
+                  {tab.label}
+                </Text>
               </Pressable>
             );
           })}
@@ -362,7 +406,7 @@ export function CivilianIncidentProgressScreen({
 
         {activeTab === 'disasters' ? (
           <SplitWorkspace
-            detail={disasterInspectorNode}
+            detail={disasterDetailPanel}
             hasActiveDetail={Boolean(detailLoading || selectedDisaster)}
             master={
               <>
@@ -374,19 +418,21 @@ export function CivilianIncidentProgressScreen({
                   severityFilter={severityFilter}
                 />
                 {disastersLoading ? (
-                  <View style={styles.centerBox}>
+                  <View className="items-center py-7">
                     <ActivityIndicator accessibilityLabel="Loading public disaster status" />
                   </View>
                 ) : disastersError ? (
-                  <View style={styles.errorCard}>
-                    <Text accessibilityRole="alert" style={styles.errorText}>
+                  <View className="rounded-xl border border-red-300 bg-red-50 p-3.5">
+                    <Text accessibilityRole="alert" className="text-sm font-semibold text-red-700">
                       {disastersError}
                     </Text>
                   </View>
                 ) : disasters.length === 0 ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.emptyTitle}>No active disasters reported.</Text>
-                    <Text style={styles.mutedText}>
+                  <View className="rounded-xl border border-slate-200 bg-white p-5">
+                    <Text className="mb-1 text-base font-bold text-cobalt">
+                      No active disasters reported.
+                    </Text>
+                    <Text className="text-sm text-slate-500">
                       Verified public emergency alerts and updates will appear here.
                     </Text>
                   </View>
@@ -395,7 +441,7 @@ export function CivilianIncidentProgressScreen({
                     <DisasterCard
                       disaster={disaster}
                       key={disaster.disasterId}
-                      onPress={() => void handleSelectDisaster(disaster.disasterId)}
+                      onPress={() => void openDisaster(disaster.disasterId)}
                       selected={selectedDisaster?.disasterId === disaster.disasterId}
                       showSourceDetail={false}
                     />
@@ -408,8 +454,8 @@ export function CivilianIncidentProgressScreen({
 
         {activeTab === 'incidents' ? (
           <SplitWorkspace
-            detail={incidentInspectorNode}
-            hasActiveDetail={Boolean(incidentDetailLoading || selectedIncident)}
+            detail={incidentDetailPanel}
+            hasActiveDetail={Boolean(incidentLoading || selectedIncident)}
             master={
               <>
                 <FilterBar
@@ -420,25 +466,27 @@ export function CivilianIncidentProgressScreen({
                   severityFilter={severityFilter}
                 />
                 {incidentsLoading ? (
-                  <View style={styles.centerBox}>
+                  <View className="items-center py-7">
                     <ActivityIndicator accessibilityLabel="Loading incidents" />
                   </View>
                 ) : incidentsError ? (
-                  <View style={styles.errorCard}>
-                    <Text accessibilityRole="alert" style={styles.errorText}>
+                  <View className="rounded-xl border border-red-300 bg-red-50 p-3.5">
+                    <Text accessibilityRole="alert" className="text-sm font-semibold text-red-700">
                       {incidentsError}
                     </Text>
                   </View>
                 ) : incidents.length === 0 ? (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.emptyTitle}>No incident updates available.</Text>
+                  <View className="rounded-xl border border-slate-200 bg-white p-5">
+                    <Text className="text-base font-bold text-cobalt">
+                      No incident updates available.
+                    </Text>
                   </View>
                 ) : (
                   incidents.map((incident) => (
                     <IncidentCard
                       incident={incident}
                       key={incident.incidentId}
-                      onPress={() => void handleSelectIncident(incident.incidentId)}
+                      onPress={() => void openIncident(incident.incidentId)}
                       selected={selectedIncident?.incidentId === incident.incidentId}
                     />
                   ))

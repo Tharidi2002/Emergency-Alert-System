@@ -1,12 +1,15 @@
 import { app } from './app';
 import { closeDatabase } from './config/db';
 import { env } from './config/env';
+import { closeAllStatusStreams } from './modules/status/status.events';
 
 const server = app.listen(env.PORT, () => {
   console.log(`DMEAS API listening on port ${env.PORT}`);
 });
 
 function shutdown(): void {
+  closeAllStatusStreams();
+
   server.close((error) => {
     if (error) {
       console.error('Failed to close the HTTP server cleanly.', error);

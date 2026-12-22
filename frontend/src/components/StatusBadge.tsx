@@ -1,5 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { DMEAS_COLORS } from '../constants/theme';
+import { Text, View } from 'react-native';
 
 export type BadgeTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'brand' | 'alert';
 
@@ -9,14 +8,14 @@ interface StatusBadgeProps {
   customBackground?: string | null;
 }
 
-const TONE_STYLES: Record<BadgeTone, { bg: string; text: string }> = {
-  info: { bg: '#E0F2FE', text: '#0369A1' },
-  success: { bg: DMEAS_COLORS.successBg, text: DMEAS_COLORS.successText },
-  warning: { bg: DMEAS_COLORS.warningBg, text: DMEAS_COLORS.warningText },
-  danger: { bg: DMEAS_COLORS.dangerBg, text: DMEAS_COLORS.dangerText },
-  neutral: { bg: '#E2E8F0', text: '#334155' },
-  brand: { bg: DMEAS_COLORS.cyberCobalt, text: DMEAS_COLORS.neutralWhite },
-  alert: { bg: DMEAS_COLORS.safetyOrange, text: DMEAS_COLORS.neutralWhite },
+const TONE_CLASSES: Record<BadgeTone, { box: string; text: string }> = {
+  info: { box: 'bg-sky-100', text: 'text-sky-700' },
+  success: { box: 'bg-green-100', text: 'text-green-700' },
+  warning: { box: 'bg-amber-100', text: 'text-amber-700' },
+  danger: { box: 'bg-red-100', text: 'text-red-700' },
+  neutral: { box: 'bg-slate-200', text: 'text-slate-700' },
+  brand: { box: 'bg-cobalt', text: 'text-white' },
+  alert: { box: 'bg-alertOrange', text: 'text-white' },
 };
 
 export function StatusBadge({
@@ -24,30 +23,17 @@ export function StatusBadge({
   tone = 'info',
   customBackground,
 }: StatusBadgeProps): React.JSX.Element {
-  const palette = TONE_STYLES[tone];
-  const useCustom = Boolean(customBackground && customBackground.trim().length > 0);
+  const colors = TONE_CLASSES[tone];
+  const hasCustomColor = Boolean(customBackground && customBackground.trim().length > 0);
 
   return (
     <View
-      style={[
-        styles.badge,
-        { backgroundColor: useCustom ? (customBackground as string) : palette.bg },
-      ]}
+      className={`rounded-full px-2.5 py-1 ${hasCustomColor ? '' : colors.box}`}
+      style={hasCustomColor ? { backgroundColor: customBackground as string } : undefined}
     >
-      <Text style={[styles.text, { color: useCustom ? '#FFFFFF' : palette.text }]}>{label}</Text>
+      <Text className={`text-[11px] font-bold ${hasCustomColor ? 'text-white' : colors.text}`}>
+        {label}
+      </Text>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  badge: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  text: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-  },
-});

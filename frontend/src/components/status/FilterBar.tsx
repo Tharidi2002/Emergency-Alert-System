@@ -1,9 +1,8 @@
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { statusStyles as styles } from './statusStyles';
 
 export type SeverityFilter = 'All' | 'High' | 'Medium' | 'Low';
 
-const SEVERITY_OPTIONS: ReadonlyArray<SeverityFilter> = ['All', 'High', 'Medium', 'Low'];
+const SEVERITIES: ReadonlyArray<SeverityFilter> = ['All', 'High', 'Medium', 'Low'];
 
 interface FilterBarProps {
   searchQuery: string;
@@ -21,25 +20,29 @@ export function FilterBar({
   placeholder = 'Search by name, type, or status...',
 }: FilterBarProps): React.JSX.Element {
   return (
-    <View style={styles.filterCard}>
+    <View className="gap-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
       <TextInput
+        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
         onChangeText={onChangeSearch}
         placeholder={placeholder}
         placeholderTextColor="#94A3B8"
-        style={styles.input}
         value={searchQuery}
       />
-      <View style={styles.filterRow}>
-        {SEVERITY_OPTIONS.map((sev) => {
+      <View className="flex-row flex-wrap gap-2">
+        {SEVERITIES.map((sev) => {
           const active = severityFilter === sev;
           return (
             <Pressable
               accessibilityRole="button"
+              className={`rounded-full border px-3 py-1.5 ${
+                active ? 'border-cobalt bg-cobalt' : 'border-slate-300 bg-white'
+              }`}
               key={sev}
               onPress={() => onChangeSeverity(sev)}
-              style={[styles.filterChip, active && styles.filterChipActive]}
             >
-              <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+              <Text
+                className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}
+              >
                 {sev === 'All' ? 'All Severities' : sev}
               </Text>
             </Pressable>

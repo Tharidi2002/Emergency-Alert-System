@@ -1,3 +1,11 @@
+import { EventEmitter } from 'events';
+import type { Request, Response } from 'express';
+import {
+  broadcastStatusChange,
+  closeAllStatusStreams,
+  getActiveStatusStreamCount,
+  subscribeStatusStream,
+} from '../src/modules/status/status.events';
 import type mysql from 'mysql2/promise';
 import request from 'supertest';
 import { app } from '../src/app';
@@ -573,5 +581,46 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       currentTeamStatus: 'Dispatched',
       incidentStatus: 'In Progress',
     });
+  });
+
+  it('broadcasts live SSE status updates to connected clients and cleans up on close', () => {
+    const req = new EventEmitter();
+    const chunks: string[] = [];
+    const headers: Record<string, string> = {};
+
+    const res = {
+      writableEnded: false,
+      setHeader(name: string, value: string): void {
+        headers[name] = value;
+      },
+      flushHeaders(): void {
+        // no-op for mock stream
+      },
+      write(chunk: string): boolean {
+        chunks.push(chunk);
+        return true;
+      },
+      end(): void {
+        this.writableEnded = true;
+      },
+    };
+
+    subscribeStatusStream(req as unknown as Request, res as unknown as Response);
+    expect(headers['Content-Type']).toBe('text/event-stream');
+    expect(getActiveStatusStreamCount()).toBe(1);
+    expect(chunks[0]).toContain('event: connected');
+
+    broadcastStatusChange({
+      entityType: 'incident',
+      entityId: 101,
+      changedAt: '2026-12-22T06:30:00.000Z',
+    });
+
+    expect(chunks.some((item) => item.includes('event: status-updated'))).toBe(true);
+    expect(chunks.some((item) => item.includes('"entityId":101'))).toBe(true);
+
+    req.emit('close');
+    expect(getActiveStatusStreamCount()).toBe(0);
+    closeAllStatusStreams();
   });
 });
