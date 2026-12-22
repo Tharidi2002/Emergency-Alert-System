@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
+import { DMEAS_COLORS } from '../constants/theme';
 
-export type BadgeTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
+export type BadgeTone = 'info' | 'success' | 'warning' | 'danger' | 'neutral' | 'brand' | 'alert';
 
 interface StatusBadgeProps {
   label: string;
@@ -10,10 +11,12 @@ interface StatusBadgeProps {
 
 const TONE_STYLES: Record<BadgeTone, { bg: string; text: string }> = {
   info: { bg: '#E0F2FE', text: '#0369A1' },
-  success: { bg: '#DCFCE7', text: '#15803D' },
-  warning: { bg: '#FEF3C7', text: '#B45309' },
-  danger: { bg: '#FEE2E2', text: '#B91C1C' },
-  neutral: { bg: '#F1F5F9', text: '#334155' },
+  success: { bg: DMEAS_COLORS.successBg, text: DMEAS_COLORS.successText },
+  warning: { bg: DMEAS_COLORS.warningBg, text: DMEAS_COLORS.warningText },
+  danger: { bg: DMEAS_COLORS.dangerBg, text: DMEAS_COLORS.dangerText },
+  neutral: { bg: '#E2E8F0', text: '#334155' },
+  brand: { bg: DMEAS_COLORS.cyberCobalt, text: DMEAS_COLORS.neutralWhite },
+  alert: { bg: DMEAS_COLORS.safetyOrange, text: DMEAS_COLORS.neutralWhite },
 };
 
 export function StatusBadge({
@@ -45,5 +48,6 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 11,
     fontWeight: '700',
+    letterSpacing: 0.2,
   },
 });
