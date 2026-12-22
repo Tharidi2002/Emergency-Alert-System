@@ -1,0 +1,186 @@
+import type {
+  DisasterStatusDetail,
+  DisasterStatusOverview,
+  IncidentProgressDetail,
+  ResponderAssignmentItem,
+  StatusTypeItem,
+} from '../types/status';
+
+export const SAMPLE_STATUS_TYPES: StatusTypeItem[] = [
+  { id: 1, name: 'Reported', scope: 'Administrator', isActive: true },
+  { id: 2, name: 'Verified', scope: 'Administrator', isActive: true },
+  { id: 3, name: 'Dispatched', scope: 'Authorities', isActive: true },
+  { id: 4, name: 'In Progress', scope: 'Team', isActive: true },
+  { id: 5, name: 'On Scene', scope: 'Team', isActive: true },
+  { id: 6, name: 'Resolved', scope: 'Team', isActive: true },
+];
+
+export const SAMPLE_DISASTERS: DisasterStatusOverview[] = [
+  {
+    disasterId: 10,
+    disasterName: 'Kelani River Flood',
+    description: 'Rising water levels affecting low-lying areas near Colombo.',
+    disasterType: 'Flood',
+    severityLevel: 'High',
+    severityNo: 3,
+    severityColor: '#DC2626',
+    location: { longitude: 79.8612, latitude: 6.9271 },
+    eventCreatedAt: '2026-12-22T04:00:00.000Z',
+    directStatus: 'Open',
+    displayStatus: 'In Progress',
+    statusSource: 'derived',
+    eligibleForClosure: false,
+    linkedIncidentCount: 2,
+  },
+  {
+    disasterId: 11,
+    disasterName: 'Western Coast Storm Watch',
+    description: 'High winds reported; awaiting field incident reports.',
+    disasterType: 'Storm',
+    severityLevel: 'Medium',
+    severityNo: 2,
+    severityColor: '#D97706',
+    location: { longitude: 79.8478, latitude: 6.9319 },
+    eventCreatedAt: '2026-12-22T03:00:00.000Z',
+    directStatus: 'Monitoring',
+    displayStatus: 'Monitoring',
+    statusSource: 'direct',
+    eligibleForClosure: false,
+    linkedIncidentCount: 0,
+  },
+  {
+    disasterId: 12,
+    disasterName: 'Kandy Hillside Landslide',
+    description: 'All reported road obstructions have been cleared.',
+    disasterType: 'Landslide',
+    severityLevel: 'High',
+    severityNo: 3,
+    severityColor: '#DC2626',
+    location: { longitude: 80.6337, latitude: 7.2906 },
+    eventCreatedAt: '2026-12-21T10:00:00.000Z',
+    directStatus: 'Active',
+    displayStatus: 'Eligible for Closure',
+    statusSource: 'derived',
+    eligibleForClosure: true,
+    linkedIncidentCount: 1,
+  },
+];
+
+export const SAMPLE_DISASTER_DETAILS: Record<number, DisasterStatusDetail> = {
+  10: {
+    ...SAMPLE_DISASTERS[0],
+    incidents: [
+      {
+        incidentId: 101,
+        name: 'Bridge Approach Submerged',
+        status: 'In Progress',
+        severityLevel: 'High',
+        severityColor: '#DC2626',
+        recordedAt: '2026-12-22T04:30:00.000Z',
+      },
+      {
+        incidentId: 102,
+        name: 'Drainage Channel Cleared',
+        status: 'Resolved',
+        severityLevel: 'Low',
+        severityColor: '#16A34A',
+        recordedAt: '2026-12-22T04:15:00.000Z',
+      },
+    ],
+  },
+  11: {
+    ...SAMPLE_DISASTERS[1],
+    incidents: [],
+  },
+  12: {
+    ...SAMPLE_DISASTERS[2],
+    incidents: [
+      {
+        incidentId: 103,
+        name: 'Main Road Debris Removed',
+        status: 'Closed',
+        severityLevel: 'Medium',
+        severityColor: '#D97706',
+        recordedAt: '2026-12-21T12:00:00.000Z',
+      },
+    ],
+  },
+};
+
+export const SAMPLE_INCIDENT_PROGRESS: IncidentProgressDetail = {
+  incidentId: 101,
+  name: 'Bridge Approach Submerged',
+  description: 'Water level rising near main road; evacuation boat requested.',
+  disasterType: 'Flood',
+  severityLevel: 'High',
+  severityNo: 3,
+  severityColor: '#DC2626',
+  currentStatus: 'In Progress',
+  location: { longitude: 79.8612, latitude: 6.9271 },
+  recordedAt: '2026-12-22T04:30:00.000Z',
+  viewedAt: '2026-12-22T04:34:00.000Z',
+  linkedDisaster: {
+    disasterId: 10,
+    disasterName: 'Kelani River Flood',
+  },
+  allocations: [
+    {
+      teamAllocationId: 5,
+      allocationId: 2,
+      allocationStatus: 'Active',
+      allocatedToUserId: 42,
+      responderName: 'Nimal Perera',
+      currentTeamStatus: 'On Scene',
+      addedAt: '2026-12-22T04:40:00.000Z',
+    },
+  ],
+  history: [
+    {
+      historyId: 1,
+      statusName: 'Reported',
+      statusScope: 'Administrator',
+      previousStatus: null,
+      effectedAt: '2026-12-22T04:30:00.000Z',
+      changedByUserId: 7,
+      changedByName: 'System Admin',
+    },
+    {
+      historyId: 2,
+      statusName: 'Dispatched',
+      statusScope: 'Authorities',
+      previousStatus: 'Reported',
+      effectedAt: '2026-12-22T04:40:00.000Z',
+      changedByUserId: 19,
+      changedByName: 'Colombo DMC Officer',
+    },
+    {
+      historyId: 3,
+      statusName: 'In Progress',
+      statusScope: 'Team',
+      previousStatus: 'Dispatched',
+      effectedAt: '2026-12-22T04:50:00.000Z',
+      changedByUserId: 42,
+      changedByName: 'Nimal Perera',
+    },
+  ],
+};
+
+export const SAMPLE_RESPONDER_ASSIGNMENTS: ResponderAssignmentItem[] = [
+  {
+    teamAllocationId: 5,
+    allocationId: 2,
+    incidentId: 101,
+    incidentName: 'Bridge Approach Submerged',
+    description: 'Rescue boat and road barrier support required.',
+    disasterType: 'Flood',
+    severityLevel: 'High',
+    severityNo: 3,
+    severityColor: '#DC2626',
+    allocationStatus: 'Active',
+    currentTeamStatus: 'On Scene',
+    incidentStatus: 'In Progress',
+    location: { longitude: 79.8612, latitude: 6.9271 },
+    recordedAt: '2026-12-22T04:30:00.000Z',
+    assignedAt: '2026-12-22T04:40:00.000Z',
+  },
+];

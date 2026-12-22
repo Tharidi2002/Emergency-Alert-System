@@ -13,6 +13,18 @@ const pool = mysql.createPool({
   queueLimit: 0,
 });
 
+export async function executeReadQuery<T extends mysql.RowDataPacket[]>(
+  sql: string,
+  params: ReadonlyArray<string | number> = [],
+): Promise<T> {
+  if (!env.DB_USER) {
+    throw new Error('DB_USER must be configured before querying MySQL.');
+  }
+
+  const [rows] = await pool.query<T>(sql, [...params]);
+  return rows;
+}
+
 export async function pingDatabase(): Promise<void> {
   if (!env.DB_USER) {
     throw new Error('DB_USER must be configured before checking MySQL connectivity.');
