@@ -232,12 +232,7 @@ export function isClosedStatusName(statusName: string): boolean {
   return CLOSED_STATUS_NAMES.has(statusName.trim().toLowerCase());
 }
 
-/**
- * Applies BR-10 / FR-SM-06 / US-SM-004:
- * - If a disaster has no linked active incidents, display its direct StatusID.
- * - If it has linked active incidents, derive its displayed status using priority rules.
- * - If every linked incident is closed/resolved, mark the disaster eligible for closure.
- */
+// Derives disaster status from linked incidents, or falls back to direct status
 export function deriveDisasterStatus(
   directStatusName: string | null,
   incidentStatusNames: string[],
@@ -622,11 +617,7 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
   };
 }
 
-/**
- * FR-SM-07 & US-SM-004:
- * Administrators can update a disaster's status directly when it has no associated incidents,
- * or close it once all associated incidents are closed (eligibleForClosure === true).
- */
+// Allows admins to update a standalone disaster or close one when all incidents are closed
 export async function updateDisasterStatus(
   disasterId: number,
   statusId: number,
@@ -677,7 +668,7 @@ export async function updateDisasterStatus(
       if (!currentDerived.eligibleForClosure) {
         throw new HttpError(
           409,
-          'Disaster status is derived from active associated incidents (BR-10) and cannot be overridden directly until all incidents are closed.',
+          'Disaster status is derived from active associated incidents and cannot be overridden directly until all incidents are closed.',
         );
       }
       if (!isClosedStatusName(targetStatus.name)) {
@@ -961,12 +952,7 @@ export async function getIncidentProgressById(
   };
 }
 
-/**
- * FR-SM-03, FR-SM-04, US-SM-002 & US-SM-004:
- * Emergency responders (assigned to the incident) or administrators update operational status.
- * Atomically updates incidents.StatusID, appends to incident_status, optionally logs team notes,
- * and recalculates the parent disaster's derived status.
- */
+// Updates incident status, logs history/notes, and recalculates parent disaster status
 export async function updateIncidentOperationalStatus(
   incidentId: number,
   input: { statusId: number; notes?: string },
@@ -1261,10 +1247,7 @@ export async function listAuthorityAllocations(
   return Array.from(grouped.values());
 }
 
-/**
- * FR-SM-02 & US-SM-003:
- * Government Officers (within their authority) or Administrators update allocation status.
- */
+// Updates an authority allocation status
 export async function updateAllocationStatus(
   allocationId: number,
   allocationStatus: AllocationStatusValue,
@@ -1320,10 +1303,7 @@ export async function updateAllocationStatus(
   });
 }
 
-/**
- * FR-SM-02, FR-SM-03, FR-SM-04, US-SM-002 & US-SM-003:
- * Updates a response team assignment's operational/dispatch status and logs history with notes.
- */
+// Updates a response team assignment status and logs field notes
 export async function updateTeamAllocationStatus(
   teamAllocationId: number,
   input: { statusId: number; notes?: string },
