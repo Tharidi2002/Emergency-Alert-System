@@ -95,3 +95,34 @@ export async function getReportOptions(): Promise<DisasterTypeOption[]> {
   }
   return [...types.values()];
 }
+
+// The details the admin sees in the list of new reports.
+export interface IncidentSummary {
+  id: number;
+  name: string;
+  description: string;
+  type: string;
+  severity: string;
+  latitude: number;
+  longitude: number;
+  reportedAt: string;
+}
+
+// Gets the reports that no admin has checked yet, newest first. It only reads.
+export async function getNewIncidents(): Promise<IncidentSummary[]> {
+  // TEMPORARY time fix: the database saves UTC, so "Z" marks the time as UTC.
+  const [rows] = await pool.query<(IncidentSummary & RowDataPacket)[]>(
+    `SELECT i.IN_ID AS id, i.Name AS name, i.Description AS description,
+            d.TypeName AS type, s.Level_Name AS severity,
+            ST_Latitude(i.Location) AS latitude, ST_Longitude(i.Location) AS longitude,
+            DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS reportedAt
+     FROM incidents i
+     JOIN disaster_types d ON d.DT_ID = i.DT_ID
+     JOIN severity_levels s ON s.SL_ID = i.SL_ID
+     JOIN status_types st ON st.ST_ID = i.StatusID
+     WHERE st.StatusName = ? AND i.IsDeleted = 0
+     ORDER BY i.RecordedAt DESC`,
+    [INITIAL_STATUS],
+  );
+  return rows;
+}

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { createIncident, getReportOptions } from './incident.service';
+import { createIncident, getNewIncidents, getReportOptions } from './incident.service';
 import { validateIncident } from './incident.validation';
 
 // TEMPORARY: the TEST_civilian account. Replace with the logged-in user when login is ready.
@@ -34,6 +34,20 @@ export async function listReportOptions(
 ): Promise<void> {
   try {
     response.json(await getReportOptions());
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends the list of new reports to the admin.
+// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+export async function listNewIncidents(
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getNewIncidents());
   } catch (error) {
     next(error);
   }

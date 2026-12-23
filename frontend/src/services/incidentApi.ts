@@ -31,3 +31,20 @@ export async function submitIncident(report: IncidentReport): Promise<number> {
   const response = await apiClient.post<{ id: number }>('/incidents', report);
   return response.data.id;
 }
+
+export interface IncidentSummary {
+  id: number;
+  name: string;
+  description: string;
+  type: string;
+  severity: string;
+  latitude: number;
+  longitude: number;
+  reportedAt: string;
+}
+
+// Gets the reports that no admin has checked yet.
+export async function getNewIncidents(): Promise<IncidentSummary[]> {
+  const response = await apiClient.get<IncidentSummary[]>('/incidents/new');
+  return response.data;
+}
