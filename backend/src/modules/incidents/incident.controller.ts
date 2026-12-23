@@ -1,10 +1,11 @@
 import type { NextFunction, Request, Response } from 'express';
-import { createIncident } from './incident.service';
+import { createIncident, getReportOptions } from './incident.service';
 import { validateIncident } from './incident.validation';
 
 // TEMPORARY: the TEST_civilian account. Replace with the logged-in user when login is ready.
 const TEST_USER_ID = 1;
 
+// Saves a new incident report.
 export async function submitIncident(
   request: Request,
   response: Response,
@@ -21,6 +22,19 @@ export async function submitIncident(
     response.status(201).json({ id, message: 'Incident report submitted.' });
   } catch (error) {
     // Pass the error to the team's shared errorHandler.
+    next(error);
+  }
+}
+
+// Sends the disaster types and severity levels to the form.
+export async function listReportOptions(
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getReportOptions());
+  } catch (error) {
     next(error);
   }
 }

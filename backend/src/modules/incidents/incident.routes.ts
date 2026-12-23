@@ -1,8 +1,9 @@
 import { Router } from 'express';
-import { submitIncident } from './incident.controller';
+import { listReportOptions, submitIncident } from './incident.controller';
 
 const incidentRouter = Router();
 
-incidentRouter.post('/', submitIncident);
+incidentRouter.get('/options', listReportOptions); // Reads the form choices
+incidentRouter.post('/', submitIncident); // Saves a report
 
 export { incidentRouter };
