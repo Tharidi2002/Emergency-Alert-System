@@ -48,3 +48,8 @@ export async function getNewIncidents(): Promise<IncidentSummary[]> {
   const response = await apiClient.get<IncidentSummary[]>('/incidents/new');
   return response.data;
 }
+
+// Rejects a report and saves the reason.
+export async function rejectIncident(id: number, reason: string): Promise<void> {
+  await apiClient.post(`/incidents/${id}/reject`, { reason });
+}

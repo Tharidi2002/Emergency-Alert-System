@@ -1,9 +1,12 @@
 // The screen where the admin sees new reports waiting to be checked.
 
+import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
-import { getNewIncidents, type IncidentSummary } from '../services/incidentApi';
+import { MessageBox } from '../components/MessageBox';
+import { RejectBox } from '../components/RejectBox';
+import { getNewIncidents, rejectIncident, type IncidentSummary } from '../services/incidentApi';
 
 // Red for High, amber for Medium, and grey for anything else.
 function severityColour(severity: string): string {
@@ -17,12 +20,34 @@ export function NewReportsScreen(): React.JSX.Element {
   const [reports, setReports] = useState<IncidentSummary[] | null>(null);
   const [loadError, setLoadError] = useState(false);
 
+  // The report being rejected. null means the box is closed.
+  const [rejecting, setRejecting] = useState<IncidentSummary | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
   // Runs once when the screen opens, to load the reports from the backend.
   useEffect(() => {
     getNewIncidents()
       .then(setReports)
       .catch(() => setLoadError(true));
   }, []);
+
+  async function confirmReject(report: IncidentSummary, reason: string): Promise<void> {
+    setSending(true);
+    try {
+      await rejectIncident(report.id, reason);
+      // Remove the rejected report from the list.
+      setReports((list) => list?.filter((item) => item.id !== report.id) ?? null);
+      setSuccess(`Report #${report.id} was rejected.`);
+    } catch (problem) {
+      const message = isAxiosError(problem) ? problem.response?.data?.error : undefined;
+      setError(message ?? 'Could not reject the report. Please try again.');
+    } finally {
+      setSending(false);
+      setRejecting(null);
+    }
+  }
 
   return (
     <View className="flex-1 bg-page">
@@ -67,9 +92,38 @@ export function NewReportsScreen(): React.JSX.Element {
             <Text className="mt-3 text-xs text-slate-600">
               Location: {report.latitude}, {report.longitude}
             </Text>
+
+            <Pressable
+              role="button"
+              onPress={() => setRejecting(report)}
+              className="mt-4 self-end rounded-lg border border-red-700 px-5 py-2"
+            >
+              <Text className="font-bold text-red-700">Reject</Text>
+            </Pressable>
           </View>
         ))}
       </ScrollView>
+
+      {rejecting && (
+        <RejectBox
+          reportName={rejecting.name}
+          sending={sending}
+          onCancel={() => setRejecting(null)}
+          onConfirm={(reason) => confirmReject(rejecting, reason)}
+        />
+      )}
+      <MessageBox
+        type="error"
+        title="Report not rejected"
+        messages={error ? [error] : []}
+        onClose={() => setError('')}
+      />
+      <MessageBox
+        type="success"
+        title="Report rejected"
+        messages={success ? [success] : []}
+        onClose={() => setSuccess('')}
+      />
     </View>
   );
 }
