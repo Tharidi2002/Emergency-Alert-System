@@ -1,0 +1,186 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { ReportsAnalyticsScreen } from '../src/screens/reports';
+import { downloadReportExport, getAnalyticsDashboard } from '../src/services/reportsApi';
+import type { ActorSession } from '../src/types/status';
+
+jest.mock('../src/services/reportsApi', () => ({
+  downloadReportExport: jest.fn(),
+  getAnalyticsDashboard: jest.fn(),
+}));
+
+const mockGetAnalyticsDashboard = jest.mocked(getAnalyticsDashboard);
+const mockDownloadReportExport = jest.mocked(downloadReportExport);
+
+const OFFICER_ACTOR: ActorSession = {
+  userId: 19,
+  role: 'Government_Officer',
+  displayName: 'Colombo DMC Officer',
+  authorityTypeId: 3,
+};
+
+const CIVILIAN_ACTOR: ActorSession = {
+  userId: 99,
+  role: 'Civilian',
+  displayName: 'Civilian Viewer',
+};
+
+const SAMPLE_RESPONSE = {
+  generatedAt: '2026-12-23T02:00:00.000Z',
+  filters: {},
+  summary: {
+    totalDisasters: 2,
+    totalIncidents: 3,
+    resolvedIncidents: 2,
+    activeIncidents: 1,
+    affectedRegions: 2,
+    avgVerificationMinutes: 10,
+    avgAllocationMinutes: 18,
+    avgDispatchMinutes: 28,
+    avgResolutionMinutes: 135,
+  },
+  byCategory: [
+    {
+      category: 'Flood',
+      disasterCount: 1,
+      incidentCount: 2,
+      highSeverityCount: 1,
+      avgResolutionMinutes: 120,
+    },
+  ],
+  bySeverity: [
+    {
+      severity: 'High',
+      levelNo: 3,
+      color: '#DC2626',
+      disasterCount: 1,
+      incidentCount: 2,
+      sharePercent: 60,
+    },
+  ],
+  trends: [{ period: '2026-12', disasterCount: 2, incidentCount: 3 }],
+  responseTimes: {
+    avgVerificationMinutes: 10,
+    avgAllocationMinutes: 18,
+    avgDispatchMinutes: 28,
+    avgResolutionMinutes: 135,
+    measuredCount: 3,
+    byCategory: [
+      {
+        category: 'Flood',
+        incidentCount: 2,
+        avgVerificationMinutes: 10,
+        avgDispatchMinutes: 25,
+        avgResolutionMinutes: 120,
+      },
+    ],
+    records: [
+      {
+        incidentId: 101,
+        name: 'Bridge Submerged',
+        category: 'Flood',
+        severity: 'High',
+        severityColor: '#DC2626',
+        status: 'Resolved',
+        disasterName: 'Kelani River Flood',
+        regionName: 'Colombo North',
+        recordedAt: '2026-12-18T08:15:00.000Z',
+        viewedAt: '2026-12-18T08:25:00.000Z',
+        allocatedAt: '2026-12-18T08:33:00.000Z',
+        dispatchedAt: '2026-12-18T08:43:00.000Z',
+        resolvedAt: '2026-12-18T10:30:00.000Z',
+        verificationMinutes: 10,
+        allocationMinutes: 18,
+        dispatchMinutes: 28,
+        resolutionMinutes: 135,
+      },
+    ],
+  },
+  regions: [
+    {
+      regionName: 'Colombo North',
+      disasterCount: 1,
+      incidentCount: 2,
+      highestSeverity: 'High',
+      coordinates: { latitude: 6.9271, longitude: 79.8612 },
+    },
+  ],
+  disasters: [
+    {
+      disasterId: 10,
+      disasterName: 'Kelani River Flood',
+      category: 'Flood',
+      severity: 'High',
+      severityColor: '#DC2626',
+      status: 'In Progress',
+      regionName: 'Colombo North',
+      linkedIncidentCount: 2,
+      createdAt: '2026-12-18T08:00:00.000Z',
+      coordinates: { latitude: 6.9271, longitude: 79.8612 },
+    },
+  ],
+  filterOptions: {
+    categories: ['Flood'],
+    severities: ['High', 'Medium', 'Low'],
+    regions: ['Colombo North'],
+  },
+};
+
+describe('ReportsAnalyticsScreen', () => {
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('loads dashboard graphs, switches tabs, and triggers PDF exports for authorized officers', async () => {
+    mockGetAnalyticsDashboard.mockResolvedValue(SAMPLE_RESPONSE);
+    mockDownloadReportExport.mockResolvedValue({
+      blob: new Blob(['%PDF-1.4']),
+      filename: 'dmeas-summary-report-2026-12-23.pdf',
+    });
+
+    render(<ReportsAnalyticsScreen actor={OFFICER_ACTOR} />);
+
+    expect(await screen.findByText('Monthly Disaster & Incident Trends')).toBeTruthy();
+    expect(screen.getByText('28 min')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('tab', { name: 'Affected Regions' }));
+    expect(await screen.findByText('Geographical & Affected Regions (1)')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Generate PDF Report'));
+    expect(
+      await screen.findByText('PDF report downloaded: dmeas-summary-report-2026-12-23.pdf'),
+    ).toBeTruthy();
+    expect(mockDownloadReportExport).toHaveBeenCalledWith('pdf', 'summary', {}, OFFICER_ACTOR);
+  });
+
+  it('shows a clear empty message when no records match selected criteria', async () => {
+    mockGetAnalyticsDashboard.mockResolvedValue({
+      ...SAMPLE_RESPONSE,
+      summary: {
+        ...SAMPLE_RESPONSE.summary,
+        totalDisasters: 0,
+        totalIncidents: 0,
+      },
+      byCategory: [],
+      bySeverity: [],
+      trends: [],
+      regions: [],
+      disasters: [],
+      responseTimes: {
+        ...SAMPLE_RESPONSE.responseTimes,
+        records: [],
+        byCategory: [],
+      },
+    });
+
+    render(<ReportsAnalyticsScreen actor={OFFICER_ACTOR} />);
+    expect(
+      await screen.findByText('No matching records found for the selected criteria.'),
+    ).toBeTruthy();
+  });
+
+  it('blocks unauthorized users such as civilians from viewing reports', () => {
+    render(<ReportsAnalyticsScreen actor={CIVILIAN_ACTOR} />);
+    expect(screen.getByText('Access Restricted')).toBeTruthy();
+    expect(mockGetAnalyticsDashboard).not.toHaveBeenCalled();
+  });
+});

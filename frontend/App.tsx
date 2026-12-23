@@ -6,20 +6,20 @@ import dmeasLogoDark from './assets/images/dmeas-logo-dark.png';
 import dmeasLogoStacked from './assets/images/dmeas-logo-stacked.png';
 import { ROLE_PRESETS } from './src/constants/sampleStatusData';
 import { SampleStatusProvider } from './src/context/SampleStatusContext';
+import { ReportsAnalyticsScreen } from './src/screens/reports';
 import { StatusMonitoringScreen } from './src/screens/StatusMonitoringScreen';
-import { StatusScreen } from './src/screens/StatusScreen';
 import type { ActorSession, UserRole } from './src/types/status';
 
-type ShellView = 'portal' | 'health';
+type ShellView = 'portal' | 'reports';
 
 const ROLE_CARDS: Record<UserRole, { title: string; summary: string }> = {
   Administrator: {
     title: 'Administrator Portal',
-    summary: 'Disaster oversight, standalone closure controls, and status catalog.',
+    summary: 'Disaster oversight, closure controls, status catalog, and analytical reporting.',
   },
   Government_Officer: {
     title: 'Government Officer Portal',
-    summary: 'Authority-scoped incident allocations and response team dispatch status updates.',
+    summary: 'Authority-scoped incident allocations, dispatch updates, and analytical reports.',
   },
   Emergency_Team: {
     title: 'Emergency Responder Portal',
@@ -38,6 +38,9 @@ export default function App(): React.JSX.Element {
   const [shellView, setShellView] = useState<ShellView>('portal');
   const [signedInActor, setSignedInActor] = useState<ActorSession | null>(null);
   const [previewMode, setPreviewMode] = useState(false);
+
+  const canAccessReports =
+    signedInActor?.role === 'Administrator' || signedInActor?.role === 'Government_Officer';
 
   return (
     <SampleStatusProvider>
@@ -60,8 +63,8 @@ export default function App(): React.JSX.Element {
             ) : null}
           </View>
 
-          <View className="flex-row flex-wrap gap-2">
-            {signedInActor && shellView === 'portal' ? (
+          {signedInActor ? (
+            <View className="flex-row flex-wrap gap-2">
               <Pressable
                 accessibilityRole="button"
                 className={`rounded-lg border px-3 py-1.5 ${
@@ -75,27 +78,7 @@ export default function App(): React.JSX.Element {
                   {previewMode ? 'Sample Data: ON' : 'Live API'}
                 </Text>
               </Pressable>
-            ) : null}
 
-            <Pressable
-              accessibilityRole="button"
-              className={`rounded-lg border px-3 py-1.5 ${
-                shellView === 'health'
-                  ? 'border-white bg-white'
-                  : 'border-slate-600 bg-cobaltLight'
-              }`}
-              onPress={() => setShellView((prev) => (prev === 'health' ? 'portal' : 'health'))}
-            >
-              <Text
-                className={`text-xs font-bold ${
-                  shellView === 'health' ? 'text-cobalt' : 'text-white'
-                }`}
-              >
-                {shellView === 'health' ? 'Back to Portal' : 'Service Health'}
-              </Text>
-            </Pressable>
-
-            {signedInActor ? (
               <Pressable
                 accessibilityRole="button"
                 className="rounded-lg border border-red-700 bg-red-900 px-3 py-1.5"
@@ -106,13 +89,13 @@ export default function App(): React.JSX.Element {
               >
                 <Text className="text-xs font-semibold text-white">Sign Out</Text>
               </Pressable>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
         </View>
 
         <View className="flex-1">
-          {shellView === 'health' ? (
-            <StatusScreen />
+          {signedInActor && shellView === 'reports' && canAccessReports ? (
+            <ReportsAnalyticsScreen actor={signedInActor} previewMode={previewMode} />
           ) : signedInActor ? (
             <StatusMonitoringScreen actor={signedInActor} previewMode={previewMode} />
           ) : (
@@ -127,7 +110,8 @@ export default function App(): React.JSX.Element {
                 <View className="mb-6 items-center">
                   <Image
                     accessibilityLabel="DMEAS Stacked Brand Logo"
-                    className="mb-3" style={{ width: 140, height: 128 }}
+                    className="mb-3"
+                    style={{ width: 140, height: 128 }}
                     resizeMode="contain"
                     source={dmeasLogoStacked}
                   />
@@ -142,29 +126,56 @@ export default function App(): React.JSX.Element {
                 <View className={isWide ? 'flex-row flex-wrap gap-3.5' : 'gap-3.5'}>
                   {ROLE_PRESETS.map((preset) => {
                     const info = ROLE_CARDS[preset.role];
+                    const hasReports =
+                      preset.role === 'Administrator' || preset.role === 'Government_Officer';
+
                     return (
-                      <Pressable
-                        accessibilityRole="button"
-                        className={`rounded-xl border border-slate-200 bg-slate-50 p-4 ${
+                      <View
+                        className={`justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 ${
                           isWide ? 'min-w-[300px] basis-[48%] grow' : ''
                         }`}
                         key={preset.role}
-                        onPress={() => {
-                          setSignedInActor(preset);
-                          setShellView('portal');
-                        }}
                       >
-                        <Text className="text-base font-extrabold text-cobalt">{info.title}</Text>
-                        <Text className="mt-1 text-xs font-bold text-slate-600">
-                          Sign in as {preset.displayName} (ID #{preset.userId})
-                        </Text>
-                        <Text className="mt-2 text-sm leading-5 text-slate-700">
-                          {info.summary}
-                        </Text>
-                        <Text className="mt-3 text-xs font-extrabold text-cobalt">
-                          Enter Workspace {'->'}
-                        </Text>
-                      </Pressable>
+                        <View>
+                          <Text className="text-base font-extrabold text-cobalt">{info.title}</Text>
+                          <Text className="mt-1 text-xs font-bold text-slate-600">
+                            Sign in as {preset.displayName} (ID #{preset.userId})
+                          </Text>
+                          <Text className="mt-2 text-sm leading-5 text-slate-700">
+                            {info.summary}
+                          </Text>
+                        </View>
+
+                        <View className="mt-4 flex-row flex-wrap gap-2">
+                          <Pressable
+                            accessibilityRole="button"
+                            className="rounded-lg bg-cobalt px-3.5 py-2"
+                            onPress={() => {
+                              setSignedInActor(preset);
+                              setShellView('portal');
+                            }}
+                          >
+                            <Text className="text-xs font-bold text-white">
+                              {hasReports ? 'Status Monitoring' : 'Enter Workspace'}
+                            </Text>
+                          </Pressable>
+
+                          {hasReports ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              className="rounded-lg border border-cobalt bg-white px-3.5 py-2"
+                              onPress={() => {
+                                setSignedInActor(preset);
+                                setShellView('reports');
+                              }}
+                            >
+                              <Text className="text-xs font-bold text-cobalt">
+                                Reports & Analytics
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </View>
                     );
                   })}
                 </View>
