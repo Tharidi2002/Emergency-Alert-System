@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { getDisasterChoices } from './incident.review';
 import { createIncident, getNewIncidents, getReportOptions } from './incident.service';
 import { validateIncident } from './incident.validation';
 
@@ -48,6 +49,19 @@ export async function listNewIncidents(
 ): Promise<void> {
   try {
     response.json(await getNewIncidents());
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends the existing disasters to the admin's Verify box.
+export async function listDisasterChoices(
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getDisasterChoices());
   } catch (error) {
     next(error);
   }

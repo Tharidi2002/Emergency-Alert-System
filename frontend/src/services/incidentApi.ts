@@ -53,3 +53,25 @@ export async function getNewIncidents(): Promise<IncidentSummary[]> {
 export async function rejectIncident(id: number, reason: string): Promise<void> {
   await apiClient.post(`/incidents/${id}/reject`, { reason });
 }
+
+export interface DisasterChoice {
+  id: number;
+  name: string;
+  type: string;
+}
+
+// A verified report becomes a new disaster, or joins one that already exists.
+export type Classification =
+  | { kind: 'new'; disasterName: string; severityLevelId: number }
+  | { kind: 'existing'; disasterId: number };
+
+// Gets the disasters a report can be linked to.
+export async function getDisasterChoices(): Promise<DisasterChoice[]> {
+  const response = await apiClient.get<DisasterChoice[]>('/incidents/disasters');
+  return response.data;
+}
+
+// Verifies a report and links it to a disaster.
+export async function verifyIncident(id: number, choice: Classification): Promise<void> {
+  await apiClient.post(`/incidents/${id}/verify`, choice);
+}

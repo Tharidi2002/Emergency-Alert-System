@@ -6,7 +6,13 @@ import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-nati
 import { AppHeader } from '../components/AppHeader';
 import { MessageBox } from '../components/MessageBox';
 import { RejectBox } from '../components/RejectBox';
-import { getNewIncidents, rejectIncident, type IncidentSummary } from '../services/incidentApi';
+import { VerifyBox } from '../components/VerifyBox';
+import {
+  getNewIncidents,
+  rejectIncident,
+  verifyIncident,
+  type IncidentSummary,
+} from '../services/incidentApi';
 
 // Red for High, amber for Medium, and grey for anything else.
 function severityColour(severity: string): string {
@@ -18,9 +24,10 @@ function severityColour(severity: string): string {
 export function NewReportsScreen(): React.JSX.Element {
   // null means the list is still loading.
   const [reports, setReports] = useState<IncidentSummary[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
-  // The report being rejected. null means the box is closed.
+  // The report in the open box. null means the box is closed.
+  const [verifying, setVerifying] = useState<IncidentSummary | null>(null);
   const [rejecting, setRejecting] = useState<IncidentSummary | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -30,21 +37,30 @@ export function NewReportsScreen(): React.JSX.Element {
   useEffect(() => {
     getNewIncidents()
       .then(setReports)
-      .catch(() => setLoadError(true));
+      .catch(() => {
+        setLoadFailed(true);
+        setError('Could not load the reports. Please refresh the page.');
+      });
   }, []);
 
-  async function confirmReject(report: IncidentSummary, reason: string): Promise<void> {
+  // Verify and Reject work the same way, so they share this code.
+  async function processReport(
+    report: IncidentSummary,
+    send: () => Promise<void>,
+    result: string,
+  ): Promise<void> {
     setSending(true);
     try {
-      await rejectIncident(report.id, reason);
-      // Remove the rejected report from the list.
+      await send();
+      // The report is processed, so remove it from the list.
       setReports((list) => list?.filter((item) => item.id !== report.id) ?? null);
-      setSuccess(`Report #${report.id} was rejected.`);
+      setSuccess(`Report #${report.id} was ${result}.`);
     } catch (problem) {
       const message = isAxiosError(problem) ? problem.response?.data?.error : undefined;
-      setError(message ?? 'Could not reject the report. Please try again.');
+      setError(message ?? 'Could not save your decision. Please try again.');
     } finally {
       setSending(false);
+      setVerifying(null);
       setRejecting(null);
     }
   }
@@ -62,13 +78,7 @@ export function NewReportsScreen(): React.JSX.Element {
           </Text>
         </View>
 
-        {loadError && (
-          <Text role="alert" className="mt-6 text-center text-red-700">
-            Could not load the reports. Please refresh the page.
-          </Text>
-        )}
-
-        {!loadError && reports === null && <ActivityIndicator className="mt-6" color="#0A2540" />}
+        {reports === null && !loadFailed && <ActivityIndicator className="mt-6" color="#0A2540" />}
 
         {reports?.length === 0 && (
           <Text className="mt-6 text-center text-slate-600">There are no new reports.</Text>
@@ -93,34 +103,55 @@ export function NewReportsScreen(): React.JSX.Element {
               Location: {report.latitude}, {report.longitude}
             </Text>
 
-            <Pressable
-              role="button"
-              onPress={() => setRejecting(report)}
-              className="mt-4 self-end rounded-lg border border-red-700 px-5 py-2"
-            >
-              <Text className="font-bold text-red-700">Reject</Text>
-            </Pressable>
+            <View className="mt-4 flex-row justify-end gap-3">
+              <Pressable
+                role="button"
+                onPress={() => setRejecting(report)}
+                className="rounded-lg border border-red-700 px-5 py-2"
+              >
+                <Text className="font-bold text-red-700">Reject</Text>
+              </Pressable>
+              <Pressable
+                role="button"
+                onPress={() => setVerifying(report)}
+                className="rounded-lg border border-navy bg-navy px-5 py-2"
+              >
+                <Text className="font-bold text-white">Verify</Text>
+              </Pressable>
+            </View>
           </View>
         ))}
       </ScrollView>
 
+      {verifying && (
+        <VerifyBox
+          report={verifying}
+          sending={sending}
+          onCancel={() => setVerifying(null)}
+          onConfirm={(choice) =>
+            processReport(verifying, () => verifyIncident(verifying.id, choice), 'verified')
+          }
+        />
+      )}
       {rejecting && (
         <RejectBox
           reportName={rejecting.name}
           sending={sending}
           onCancel={() => setRejecting(null)}
-          onConfirm={(reason) => confirmReject(rejecting, reason)}
+          onConfirm={(reason) =>
+            processReport(rejecting, () => rejectIncident(rejecting.id, reason), 'rejected')
+          }
         />
       )}
       <MessageBox
         type="error"
-        title="Report not rejected"
+        title="Something went wrong"
         messages={error ? [error] : []}
         onClose={() => setError('')}
       />
       <MessageBox
         type="success"
-        title="Report rejected"
+        title="Done"
         messages={success ? [success] : []}
         onClose={() => setSuccess('')}
       />
