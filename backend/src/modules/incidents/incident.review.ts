@@ -1,29 +1,15 @@
-// The admin's decision on a new report: verify it or reject it.
+// The admin's decision on a new report.
 
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { IncidentError } from './incident.service';
 
-// If the leader chooses other names, change them only here.
 const NEW_STATUS = 'Incident Recorded';
-const VERIFIED_STATUS = 'Verified';
-const REJECTED_STATUS = 'Rejected';
 
 // A verified report becomes a new disaster, or joins one that already exists.
 export type Classification =
   | { kind: 'new'; disasterName: string; severityLevelId: number }
   | { kind: 'existing'; disasterId: number };
-
-async function getStatusId(name: string): Promise<number> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT ST_ID FROM status_types WHERE StatusName = ? AND IsActive = 1 LIMIT 1',
-    [name],
-  );
-  if (rows.length === 0) {
-    throw new IncidentError(`Status "${name}" is missing from the database.`, 500);
-  }
-  return rows[0].ST_ID as number;
-}
 
 // A transaction saves all the changes together, or none if something fails.
 async function inTransaction<T>(work: (connection: PoolConnection) => Promise<T>): Promise<T> {
@@ -41,33 +27,25 @@ async function inTransaction<T>(work: (connection: PoolConnection) => Promise<T>
   }
 }
 
-// Changes the status of a new report and records who did it and when.
-async function changeStatus(
-  connection: PoolConnection,
-  incidentId: number,
-  statusName: string,
-  adminId: number,
-  reason: string | null,
-): Promise<void> {
-  const newStatusId = await getStatusId(NEW_STATUS);
-  const nextStatusId = await getStatusId(statusName);
-
-  // Only a new report can be changed, so it cannot be processed twice.
-  const [result] = await connection.query<ResultSetHeader>(
-    `UPDATE incidents SET StatusID = ?, DeleteReason = ?
-     WHERE IN_ID = ? AND StatusID = ? AND IsDeleted = 0`,
-    [nextStatusId, reason, incidentId, newStatusId],
+// Makes sure the report is still new, so it cannot be processed twice.
+async function checkReportIsNew(connection: PoolConnection, incidentId: number): Promise<void> {
+  // FOR UPDATE makes a second admin wait until the first one is finished.
+  const [reports] = await connection.query<RowDataPacket[]>(
+    `SELECT i.IN_ID
+     FROM incidents i
+     JOIN status_types st ON st.ST_ID = i.StatusID
+     WHERE i.IN_ID = ? AND i.IsDeleted = 0 AND st.StatusName = ?
+     FOR UPDATE OF i`,
+    [incidentId, NEW_STATUS],
   );
-  if (result.affectedRows === 0) {
+  // A report that is linked to a disaster was already accepted.
+  const [links] = await connection.query<RowDataPacket[]>(
+    'SELECT DIL_ID FROM disaster_incidents WHERE IN_ID = ? FOR SHARE',
+    [incidentId],
+  );
+  if (reports.length === 0 || links.length > 0) {
     throw new IncidentError('This report was not found or was already processed.', 409);
   }
-
-  // The database adds the date and time by itself.
-  await connection.query('INSERT INTO incident_status (IN_ID, ST_ID, ChangedBy) VALUES (?, ?, ?)', [
-    incidentId,
-    nextStatusId,
-    adminId,
-  ]);
 }
 
 // Creates a disaster using the type, description and location of the report.
@@ -102,7 +80,7 @@ async function checkDisasterExists(connection: PoolConnection, disasterId: numbe
   }
 }
 
-// Verifies a report, links it to a disaster, and returns the disaster ID.
+// Accepts a report by linking it to a disaster, and returns the disaster ID.
 export async function verifyIncident(
   incidentId: number,
   choice: Classification,
@@ -114,7 +92,7 @@ export async function verifyIncident(
   }
 
   return inTransaction(async (connection) => {
-    await changeStatus(connection, incidentId, VERIFIED_STATUS, adminId, null);
+    await checkReportIsNew(connection, incidentId);
 
     let disasterId: number;
     if (choice.kind === 'new') {
@@ -131,26 +109,13 @@ export async function verifyIncident(
     }
 
     // Every verified incident must belong to a disaster (BR-04).
+    // This also saves which admin accepted it and when.
     await connection.query(
       'INSERT INTO disaster_incidents (DI_ID, IN_ID, AttachedBy) VALUES (?, ?, ?)',
       [disasterId, incidentId, adminId],
     );
     return disasterId;
   });
-}
-
-// Rejects a report and saves the reason, who did it and when.
-export async function rejectIncident(
-  incidentId: number,
-  reason: string,
-  adminId: number,
-): Promise<void> {
-  if (reason.trim() === '') {
-    throw new IncidentError('Please give a reason for rejecting this report.', 400);
-  }
-  await inTransaction((connection) =>
-    changeStatus(connection, incidentId, REJECTED_STATUS, adminId, reason.trim()),
-  );
 }
 
 // A disaster the admin can link a report to.
@@ -169,4 +134,27 @@ export async function getDisasterChoices(): Promise<DisasterChoice[]> {
      ORDER BY d.EventCreatedAt DESC, d.DI_ID DESC`,
   );
   return rows;
+}
+
+// Rejects a report. It stays in the database and is shown as "Rejected".
+export async function rejectIncident(
+  incidentId: number,
+  reason: string,
+  adminId: number,
+): Promise<void> {
+  // A reason is required (US-DR-004).
+  if (reason.trim() === '') {
+    throw new IncidentError('Please give a reason for rejecting this report.', 400);
+  }
+
+  await inTransaction(async (connection) => {
+    await checkReportIsNew(connection, incidentId);
+    // Saves the reason, who rejected it and when, in columns that already exist.
+    await connection.query(
+      `UPDATE incidents
+       SET IsDeleted = 1, DeletedAt = NOW(), DeleteReason = ?, ViewedBy = ?, ViewedAt = NOW()
+       WHERE IN_ID = ?`,
+      [reason.trim(), adminId, incidentId],
+    );
+  });
 }

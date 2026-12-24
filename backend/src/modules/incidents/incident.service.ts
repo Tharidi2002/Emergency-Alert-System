@@ -120,7 +120,8 @@ export async function getNewIncidents(): Promise<IncidentSummary[]> {
      JOIN disaster_types d ON d.DT_ID = i.DT_ID
      JOIN severity_levels s ON s.SL_ID = i.SL_ID
      JOIN status_types st ON st.ST_ID = i.StatusID
-     WHERE st.StatusName = ? AND i.IsDeleted = 0
+          WHERE st.StatusName = ? AND i.IsDeleted = 0
+       AND i.IN_ID NOT IN (SELECT IN_ID FROM disaster_incidents)
      ORDER BY i.RecordedAt DESC`,
     [INITIAL_STATUS],
   );
