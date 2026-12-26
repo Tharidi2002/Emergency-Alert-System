@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { addAttachment } from './incident.attachments';
 import {
   getDisasterChoices,
   rejectIncident,
@@ -128,6 +129,29 @@ export async function rejectReport(
       TEST_ADMIN_ID,
     );
     response.json({ message: 'Report rejected.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Receives one photo or video for a report. The file itself is the request body.
+export async function uploadAttachment(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const id = await addAttachment(
+      Number(request.params.id),
+      {
+        fileName: decodeURIComponent(request.get('x-file-name') || 'file'),
+        mimeType: (request.get('content-type') ?? '').split(';')[0],
+        size: Number(request.get('content-length') ?? 0),
+      },
+      request,
+      TEST_USER_ID,
+    );
+    response.status(201).json({ id, message: 'File uploaded.' });
   } catch (error) {
     next(error);
   }

@@ -75,3 +75,21 @@ export async function getDisasterChoices(): Promise<DisasterChoice[]> {
 export async function verifyIncident(id: number, choice: Classification): Promise<void> {
   await apiClient.post(`/incidents/${id}/verify`, choice);
 }
+
+export interface UploadFile {
+  uri: string;
+  mimeType?: string;
+  fileName?: string | null;
+}
+
+// Sends one photo or video for a report that is already saved.
+export async function uploadEvidence(incidentId: number, file: UploadFile): Promise<void> {
+  const content = await (await fetch(file.uri)).blob();
+  await apiClient.post(`/incidents/${incidentId}/attachments`, content, {
+    headers: {
+      'Content-Type': file.mimeType ?? content.type,
+      'X-File-Name': encodeURIComponent(file.fileName ?? 'file'),
+    },
+    timeout: 0, // A video can take a long time on a slow connection
+  });
+}

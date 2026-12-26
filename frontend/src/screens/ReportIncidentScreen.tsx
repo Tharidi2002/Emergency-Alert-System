@@ -4,13 +4,25 @@ import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
+import { EvidencePicker, type EvidenceFile } from '../components/EvidencePicker';
 import { MessageBox } from '../components/MessageBox';
 import { OptionPills } from '../components/OptionPills';
-import { getReportOptions, submitIncident, type DisasterTypeOption } from '../services/incidentApi';
+import {
+  getReportOptions,
+  submitIncident,
+  uploadEvidence,
+  type DisasterTypeOption,
+} from '../services/incidentApi';
 
 // The same design is used for every text box, so it is written once here.
 const inputStyle = 'rounded-lg border border-slate-400 bg-white p-3 text-base text-navy';
 const labelStyle = 'mb-2 mt-5 text-sm font-semibold text-navy';
+
+interface Message {
+  type: 'success' | 'error';
+  title: string;
+  lines: string[];
+}
 
 // An empty box must not be read as 0, because 0 is a real place on the map.
 function toNumber(text: string): number {
@@ -26,16 +38,21 @@ export function ReportIncidentScreen(): React.JSX.Element {
   const [severityId, setSeverityId] = useState<number | null>(null);
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
-  const [loadError, setLoadError] = useState(false);
+  const [files, setFiles] = useState<EvidenceFile[]>([]);
   const [sending, setSending] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
-  const [successMessage, setSuccessMessage] = useState('');
+  const [message, setMessage] = useState<Message | null>(null); // null means no box is open
 
   // Runs once when the screen opens, to load the choices from the backend.
   useEffect(() => {
     getReportOptions()
       .then(setTypes)
-      .catch(() => setLoadError(true));
+      .catch(() =>
+        setMessage({
+          type: 'error',
+          title: 'Something went wrong',
+          lines: ['Could not load the disaster types. Please refresh the page.'],
+        }),
+      );
   }, []);
 
   const selectedType = types.find((type) => type.id === typeId);
@@ -53,12 +70,38 @@ export function ReportIncidentScreen(): React.JSX.Element {
     setSeverityId(null);
     setLatitude('');
     setLongitude('');
+    setFiles([]);
+  }
+
+  // Sends the files one by one. The report is already saved, so it is always safe.
+  async function uploadFiles(incidentId: number, chosen: EvidenceFile[]): Promise<void> {
+    const failed: string[] = [];
+    for (const file of chosen) {
+      try {
+        await uploadEvidence(incidentId, file);
+      } catch {
+        failed.push(file.fileName ?? 'A file');
+      }
+    }
+
+    if (failed.length > 0) {
+      setMessage({
+        type: 'error',
+        title: 'Some files were not uploaded',
+        lines: [`Report number ${incidentId} is saved, but these files failed:`, ...failed],
+      });
+    } else {
+      setMessage({
+        type: 'success',
+        title: 'Upload finished',
+        lines: [`All your files were added to report number ${incidentId}.`],
+      });
+    }
   }
 
   async function handleSubmit(): Promise<void> {
     setSending(true);
-    setErrors([]);
-    setSuccessMessage('');
+    setMessage(null);
     try {
       const id = await submitIncident({
         name,
@@ -68,12 +111,23 @@ export function ReportIncidentScreen(): React.JSX.Element {
         disasterTypeId: typeId,
         severityLevelId: severityId,
       });
-      setSuccessMessage(`Report submitted. Your reference number is ${id}.`);
+
+      // Confirm straight away, without waiting for the files (FR-DR-05).
+      const lines = [`Report submitted. Your reference number is ${id}.`];
+      if (files.length > 0) {
+        lines.push('Your files are uploading. Please keep this page open.');
+        void uploadFiles(id, files);
+      }
+      setMessage({ type: 'success', title: 'Thank you', lines });
       clearForm();
     } catch (error) {
       // The backend sends a list of mistakes when the form is not correct.
       const details = isAxiosError(error) ? error.response?.data?.details : undefined;
-      setErrors(details ?? ['Could not send the report. Please try again.']);
+      setMessage({
+        type: 'error',
+        title: 'Please check your report',
+        lines: details ?? ['Could not send the report. Please try again.'],
+      });
     } finally {
       setSending(false);
     }
@@ -107,13 +161,7 @@ export function ReportIncidentScreen(): React.JSX.Element {
           />
 
           <Text className={labelStyle}>Disaster type</Text>
-          {loadError ? (
-            <Text accessibilityRole="alert" className="text-sm text-red-700">
-              Could not load the choices. Please refresh the page.
-            </Text>
-          ) : (
-            <OptionPills options={types} selectedId={typeId} onSelect={chooseType} />
-          )}
+          <OptionPills options={types} selectedId={typeId} onSelect={chooseType} />
 
           {/* Severity appears only after a disaster type is chosen */}
           {selectedType && (
@@ -160,17 +208,14 @@ export function ReportIncidentScreen(): React.JSX.Element {
             textAlignVertical="top"
           />
 
+          <Text className={labelStyle}>Photos and videos</Text>
+          <EvidencePicker files={files} onChange={setFiles} />
+
           <MessageBox
-            type="error"
-            title="Please check your report"
-            messages={errors}
-            onClose={() => setErrors([])}
-          />
-          <MessageBox
-            type="success"
-            title="Thank you"
-            messages={successMessage ? [successMessage] : []}
-            onClose={() => setSuccessMessage('')}
+            type={message?.type ?? 'success'}
+            title={message?.title ?? ''}
+            messages={message?.lines ?? []}
+            onClose={() => setMessage(null)}
           />
 
           {/* Turned off while sending, so the same report is not sent twice */}
