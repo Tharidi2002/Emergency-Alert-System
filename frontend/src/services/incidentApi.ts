@@ -117,3 +117,22 @@ export async function createDisaster(disaster: IncidentReport): Promise<number> 
   const response = await apiClient.post<{ id: number }>('/incidents/disasters', disaster);
   return response.data.id;
 }
+
+export interface AdminNotification {
+  id: number;
+  message: string;
+  incidentId: number;
+  createdAt: string;
+  viewed: boolean; // True when an admin has already opened the report
+}
+
+// Gets the admin's notifications about new reports, newest first.
+export async function getNotifications(): Promise<AdminNotification[]> {
+  const response = await apiClient.get<AdminNotification[]>('/incidents/notifications');
+  return response.data;
+}
+
+// Tells the backend that the admin opened this report.
+export async function markReportViewed(incidentId: number): Promise<void> {
+  await apiClient.post(`/incidents/${incidentId}/viewed`);
+}

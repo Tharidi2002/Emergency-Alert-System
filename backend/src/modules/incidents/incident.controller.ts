@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { readFile } from '../../services/fileStorage';
 import { createDisaster } from './disaster.service';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
+import { getAdminNotifications, markViewed, notifyAdmins } from './incident.notifications';
 import {
   getDisasterChoices,
   rejectIncident,
@@ -34,6 +35,7 @@ export async function submitIncident(
 
   try {
     const id = await createIncident(result.incident, TEST_USER_ID);
+    await notifyAdmins(id, result.incident.name, TEST_USER_ID);
     response.status(201).json({ id, message: 'Incident report submitted.' });
   } catch (error) {
     // Pass the error to the team's shared errorHandler.
@@ -236,6 +238,34 @@ export async function submitDisaster(
   try {
     const id = await createDisaster(result.incident, TEST_ADMIN_ID);
     response.status(201).json({ id, message: 'Disaster created.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends the notifications about new reports to the admin.
+// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+export async function listNotifications(
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getAdminNotifications());
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Remembers that the admin has opened this report.
+export async function viewReport(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await markViewed(Number(request.params.id), TEST_ADMIN_ID);
+    response.json({ message: 'Report marked as viewed.' });
   } catch (error) {
     next(error);
   }
