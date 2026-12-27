@@ -6,6 +6,7 @@ import {
   listReportOptions,
   rejectReport,
   showAttachment,
+  submitDisaster,
   submitIncident,
   uploadAttachment,
   verifyReport,
@@ -16,6 +17,7 @@ const incidentRouter = Router();
 incidentRouter.get('/options', listReportOptions); // Reads the form choices
 incidentRouter.get('/new', listNewIncidents); // Reads the new reports for the admin
 incidentRouter.get('/disasters', listDisasterChoices); // Reads the existing disasters
+incidentRouter.post('/disasters', submitDisaster); // Creates a disaster without a report
 incidentRouter.post('/', submitIncident); // Saves a report
 
 // \\d+ means the ID must be a number.

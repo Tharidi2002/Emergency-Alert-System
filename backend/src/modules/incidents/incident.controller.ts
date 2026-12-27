@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { readFile } from '../../services/fileStorage';
+import { createDisaster } from './disaster.service';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import {
   getDisasterChoices,
@@ -217,5 +218,25 @@ export async function showAttachment(
         ? error
         : new IncidentError('This file is not available on this computer.', 404),
     );
+  }
+}
+
+// Saves a disaster that the admin creates without a report.
+export async function submitDisaster(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = validateIncident(request.body);
+  if (!result.valid) {
+    response.status(400).json({ error: 'Please check the form.', details: result.errors });
+    return;
+  }
+
+  try {
+    const id = await createDisaster(result.incident, TEST_ADMIN_ID);
+    response.status(201).json({ id, message: 'Disaster created.' });
+  } catch (error) {
+    next(error);
   }
 }

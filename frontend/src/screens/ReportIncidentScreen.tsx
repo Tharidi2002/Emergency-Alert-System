@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
 import { EvidencePicker, type EvidenceFile } from '../components/EvidencePicker';
+import { LocationPicker } from '../components/LocationPicker';
 import { MessageBox } from '../components/MessageBox';
 import { OptionPills } from '../components/OptionPills';
 import {
@@ -175,26 +176,15 @@ export function ReportIncidentScreen(): React.JSX.Element {
             </>
           )}
 
-          {/* TEMPORARY: replace with the location picker from Module 5 */}
           <Text className={labelStyle}>Location</Text>
-          <View className="flex-row gap-3">
-            <TextInput
-              accessibilityLabel="Latitude"
-              className={`${inputStyle} min-w-0 flex-1`}
-              value={latitude}
-              onChangeText={setLatitude}
-              placeholder="Latitude"
-              placeholderTextColor="#64748B"
-            />
-            <TextInput
-              accessibilityLabel="Longitude"
-              className={`${inputStyle} min-w-0 flex-1`}
-              value={longitude}
-              onChangeText={setLongitude}
-              placeholder="Longitude"
-              placeholderTextColor="#64748B"
-            />
-          </View>
+          <LocationPicker
+            latitude={latitude}
+            longitude={longitude}
+            onChange={(newLatitude, newLongitude) => {
+              setLatitude(newLatitude);
+              setLongitude(newLongitude);
+            }}
+          />
 
           <Text className={labelStyle}>Description</Text>
           <TextInput

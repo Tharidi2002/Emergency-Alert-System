@@ -111,3 +111,9 @@ export async function getAttachments(incidentId: number): Promise<AttachmentSumm
 export function getAttachmentUrl(attachmentId: number): string {
   return `${apiClient.defaults.baseURL}/incidents/attachments/${attachmentId}`;
 }
+
+// Creates a disaster without a report, and returns its ID.
+export async function createDisaster(disaster: IncidentReport): Promise<number> {
+  const response = await apiClient.post<{ id: number }>('/incidents/disasters', disaster);
+  return response.data.id;
+}
