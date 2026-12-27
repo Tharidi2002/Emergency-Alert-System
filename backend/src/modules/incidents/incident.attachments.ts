@@ -116,3 +116,43 @@ export async function addAttachment(
     throw new IncidentError('The report is saved, but this file could not be uploaded.', 502);
   }
 }
+
+// A photo or video in the list the admin sees.
+export interface AttachmentSummary {
+  id: number;
+  name: string;
+  type: 'Image' | 'Video' | 'Other';
+  status: 'Pending' | 'Uploaded' | 'Failed';
+}
+
+// Gets the list of files for a report. It only reads.
+export async function getAttachments(incidentId: number): Promise<AttachmentSummary[]> {
+  const [rows] = await pool.query<(AttachmentSummary & RowDataPacket)[]>(
+    `SELECT AT_ID AS id, FileName AS name, FileType AS type, UploadStatus AS status
+     FROM incident_attachments
+     WHERE IN_ID = ?
+     ORDER BY AT_ID`,
+    [incidentId],
+  );
+  return rows;
+}
+
+export interface StoredFile {
+  path: string;
+  mimeType: string;
+  size: number;
+}
+
+// Finds where one uploaded file is kept on the file server.
+export async function findFile(attachmentId: number): Promise<StoredFile> {
+  const [rows] = await pool.query<(StoredFile & RowDataPacket)[]>(
+    `SELECT FilePath AS path, MimeType AS mimeType, FileSize AS size
+     FROM incident_attachments
+     WHERE AT_ID = ? AND UploadStatus = 'Uploaded'`,
+    [attachmentId],
+  );
+  if (rows.length === 0) {
+    throw new IncidentError('This file was not found.', 404);
+  }
+  return rows[0];
+}

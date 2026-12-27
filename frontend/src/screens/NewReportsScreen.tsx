@@ -4,6 +4,7 @@ import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
+import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
 import { RejectBox } from '../components/RejectBox';
 import { VerifyBox } from '../components/VerifyBox';
@@ -102,6 +103,7 @@ export function NewReportsScreen(): React.JSX.Element {
             <Text className="mt-3 text-xs text-slate-600">
               Location: {report.latitude}, {report.longitude}
             </Text>
+            <EvidenceList incidentId={report.id} onError={setError} />
 
             <View className="mt-4 flex-row justify-end gap-3">
               <Pressable

@@ -1,12 +1,18 @@
 import type { NextFunction, Request, Response } from 'express';
-import { addAttachment } from './incident.attachments';
+import { readFile } from '../../services/fileStorage';
+import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import {
   getDisasterChoices,
   rejectIncident,
   verifyIncident,
   type Classification,
 } from './incident.review';
-import { createIncident, getNewIncidents, getReportOptions } from './incident.service';
+import {
+  createIncident,
+  getNewIncidents,
+  getReportOptions,
+  IncidentError,
+} from './incident.service';
 import { validateIncident } from './incident.validation';
 
 // TEMPORARY: the TEST accounts. Replace with the logged-in user when login is ready.
@@ -154,5 +160,62 @@ export async function uploadAttachment(
     response.status(201).json({ id, message: 'File uploaded.' });
   } catch (error) {
     next(error);
+  }
+}
+
+// Sends the list of photos and videos for a report.
+export async function listAttachments(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getAttachments(Number(request.params.id)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends one photo or video from the file server to the screen.
+// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+export async function showAttachment(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const file = await findFile(Number(request.params.fileId));
+
+    // A video player asks for "bytes=500-" when the user skips forward.
+    const range = /^bytes=(\d+)-$/.exec(request.get('range') ?? '');
+    const start = range && Number(range[1]) < file.size ? Number(range[1]) : 0;
+    if (range) {
+      response.status(206);
+      response.set('Content-Range', `bytes ${start}-${file.size - 1}/${file.size}`);
+    }
+    response.set({
+      'Content-Type': file.mimeType,
+      'Content-Length': String(file.size - start),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, max-age=3600',
+      // Lets our own frontend, which uses another port, show the file.
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+    });
+    await readFile(file.path, response, start);
+    response.end();
+  } catch (error) {
+    if (response.headersSent) {
+      // The user closed the file or skipped forward, so just stop sending.
+      response.destroy();
+      return;
+    }
+    for (const header of ['Content-Type', 'Content-Length', 'Content-Range', 'Cache-Control']) {
+      response.removeHeader(header);
+    }
+    next(
+      error instanceof IncidentError
+        ? error
+        : new IncidentError('This file is not available on this computer.', 404),
+    );
   }
 }

@@ -93,3 +93,21 @@ export async function uploadEvidence(incidentId: number, file: UploadFile): Prom
     timeout: 0, // A video can take a long time on a slow connection
   });
 }
+
+export interface AttachmentSummary {
+  id: number;
+  name: string;
+  type: 'Image' | 'Video' | 'Other';
+  status: 'Pending' | 'Uploaded' | 'Failed';
+}
+
+// Gets the list of photos and videos for a report.
+export async function getAttachments(incidentId: number): Promise<AttachmentSummary[]> {
+  const response = await apiClient.get<AttachmentSummary[]>(`/incidents/${incidentId}/attachments`);
+  return response.data;
+}
+
+// The address where one photo or video can be opened.
+export function getAttachmentUrl(attachmentId: number): string {
+  return `${apiClient.defaults.baseURL}/incidents/attachments/${attachmentId}`;
+}

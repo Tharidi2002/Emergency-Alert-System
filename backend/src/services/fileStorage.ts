@@ -40,8 +40,12 @@ export async function saveFile(source: Readable, filePath: string): Promise<void
 }
 
 // Reads a file from the file server and writes it to the destination.
-export async function readFile(filePath: string, destination: Writable): Promise<void> {
-  await withFileServer((client) => client.downloadTo(destination, filePath));
+// "start" lets a video begin in the middle, when the user skips forward.
+export async function readFile(filePath: string, destination: Writable, start = 0): Promise<void> {
+  await withFileServer(async (client) => {
+    await client.size(filePath); // Stops here with an error if the file is missing
+    await client.downloadTo(destination, filePath, start);
+  });
 }
 
 // Removes a file from the file server.
