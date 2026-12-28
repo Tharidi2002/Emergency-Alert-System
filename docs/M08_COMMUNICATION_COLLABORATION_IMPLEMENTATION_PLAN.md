@@ -1196,11 +1196,21 @@ This section turns the 15 stage summaries above into the actual implementation s
 
 **Stage 3 tests and gate**
 
-- Create `backend/tests/communication/references.test.ts`.
+- Create `backend/tests/communication.references.test.ts` under the existing `backend/tests/` folder.
 - Mock each parent lookup as found/not found; verify no create repository method is called when a parent is absent.
 - Test `0`, negative, decimal, non-numeric, and unsafe-large IDs.
-- Run `cd backend; npx jest tests/communication/references.test.ts --runInBand`.
-- Pass only when every future M08 write has a documented parent validation path.
+- Run `cd backend; npx jest tests/communication.references.test.ts --runInBand`.
+- Pass only when the six documented reference lookup paths and shared validation helper pass. Future M08 writes must call this helper before insert; no M08 write endpoint exists yet.
+
+**Execution record**
+
+- Status: complete on 2026-12-28.
+- Implementation: `backend/src/modules/communication/communication.validation.ts` validates positive safe-integer IDs and rejects missing references with safe 400/404 errors.
+- Repository lookups: `userExists`, `disasterExists`, `incidentExists`, `announcementExists`, `notificationExists`, and `chatRoomExists` select only their primary-key column using a bound ID parameter.
+- Tests: `backend/tests/communication.references.test.ts`, 22 focused tests passed.
+- Full regression: backend 46 tests passed; backend build, lint, and TypeScript check passed; frontend 1 test passed, type-check and lint passed.
+- Database impact: all lookups mocked in tests; no live DB connection, inserted test data, or schema change.
+- Git impact: stayed on `tharidi`; no commit or push.
 
 ### Stage 4 - Disaster Chat Room Lifecycle: Do This in Order
 

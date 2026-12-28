@@ -1,5 +1,6 @@
 import type { PoolConnection } from 'mysql2/promise';
 import type { ExecuteValues } from 'mysql2';
+import mysql from 'mysql2/promise';
 import { executeDatabaseQuery, withDatabaseTransaction } from '../../config/db';
 import type {
   AnnouncementReadResponse,
@@ -12,6 +13,7 @@ import type {
   NotificationEvent,
   NotificationResponse,
 } from './communication.types';
+import { parsePositiveId } from './communication.validation';
 
 export type DatabaseId = number | string;
 export type DatabaseDateTime = Date | string;
@@ -181,4 +183,38 @@ export function withCommunicationTransaction<T>(
   operation: (connection: PoolConnection) => Promise<T>,
 ): Promise<T> {
   return withDatabaseTransaction(operation);
+}
+
+async function referenceExists(sql: string, value: unknown): Promise<boolean> {
+  const id = parsePositiveId(value);
+  const rows = await queryCommunicationDatabase<mysql.RowDataPacket[]>(sql, [id]);
+  return rows.length > 0;
+}
+
+// Select only primary-key columns; reference checks must not load user or incident details.
+export function userExists(userId: unknown): Promise<boolean> {
+  return referenceExists('SELECT U_ID FROM users WHERE U_ID = ? LIMIT 1', userId);
+}
+
+export function disasterExists(disasterId: unknown): Promise<boolean> {
+  return referenceExists('SELECT DI_ID FROM disasters WHERE DI_ID = ? LIMIT 1', disasterId);
+}
+
+export function incidentExists(incidentId: unknown): Promise<boolean> {
+  return referenceExists('SELECT IN_ID FROM incidents WHERE IN_ID = ? LIMIT 1', incidentId);
+}
+
+export function announcementExists(announcementId: unknown): Promise<boolean> {
+  return referenceExists('SELECT AN_ID FROM announcement WHERE AN_ID = ? LIMIT 1', announcementId);
+}
+
+export function notificationExists(notificationId: unknown): Promise<boolean> {
+  return referenceExists('SELECT NF_ID FROM notifications WHERE NF_ID = ? LIMIT 1', notificationId);
+}
+
+export function chatRoomExists(chatRoomId: unknown): Promise<boolean> {
+  return referenceExists(
+    'SELECT DCI_ID FROM disaster_chat_info WHERE DCI_ID = ? LIMIT 1',
+    chatRoomId,
+  );
 }
