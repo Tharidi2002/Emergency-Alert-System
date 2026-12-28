@@ -1,27 +1,10 @@
-//{
-//  "extends": "expo/tsconfig.base",
-//  "compilerOptions": {
-//    "strict": true,
-//    "noEmit": true,
-//    "types": ["jest", "node", "react", "react-native"]
-//  },
-//  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts", "nativewind-env.d.ts"],
-//  "exclude": ["node_modules"]
-//}
-
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
-    "noEmit": true
+    "noEmit": true,
+    "types": ["node", "jest", "nativewind/types"]
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "**/*.d.ts",
-    "nativewind-env.d.ts"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts", "nativewind-env.d.ts"],
+  "exclude": ["node_modules"]
 }

@@ -157,7 +157,7 @@ export default function LoginScreen({
 
             {/* Registration Navigation */}
             <View className="mt-6 flex-row flex-wrap items-center justify-center">
-              <Text className="text-sm text-slate-500">Don't have an account? </Text>
+              <Text className="text-sm text-slate-500">Don&apos;t have an account? </Text>
 
               <Pressable onPress={onRegister} disabled={loading}>
                 <Text className="text-sm font-bold text-dmeas-orange">Register as a Customer</Text>

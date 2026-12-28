@@ -12,15 +12,15 @@ import {
 } from 'react-native';
 
 export interface RegisterCustomerData {
-  fullName: string;
+  firstName: string;
+  middleName: string;
+  lastName: string;
   username: string;
-  email: string;
-  phoneNumber: string;
   password: string;
 }
 
 interface RegisterCustomerScreenProps {
-  onRegister: (data: RegisterCustomerData) => void;
+  onRegister: (data: RegisterCustomerData) => void | Promise<void>;
   onBackToLogin: () => void;
   loading?: boolean;
   error?: string;
@@ -32,12 +32,13 @@ export default function RegisterCustomerScreen({
   loading = false,
   error = '',
 }: RegisterCustomerScreenProps): React.JSX.Element {
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [middleName, setMiddleName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState('');
 
@@ -56,21 +57,13 @@ export default function RegisterCustomerScreen({
     setValidationError('');
 
     if (
-      !fullName.trim() ||
+      !firstName.trim() ||
+      !lastName.trim() ||
       !username.trim() ||
-      !email.trim() ||
-      !phoneNumber.trim() ||
       !password ||
       !confirmPassword
     ) {
-      setValidationError('Please complete all fields.');
-      return;
-    }
-
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailPattern.test(email.trim())) {
-      setValidationError('Please enter a valid email address.');
+      setValidationError('Please complete all required fields.');
       return;
     }
 
@@ -85,16 +78,19 @@ export default function RegisterCustomerScreen({
     }
 
     onRegister({
-      fullName: fullName.trim(),
+      firstName: firstName.trim(),
+      middleName: middleName.trim(),
+      lastName: lastName.trim(),
       username: username.trim(),
-      email: email.trim(),
-      phoneNumber: phoneNumber.trim(),
       password,
     });
   };
 
-  const renderLabel = (label: string) => (
-    <Text className="mb-2 text-sm font-semibold text-dmeas-navy">{label}</Text>
+  const renderLabel = (label: string, optional = false) => (
+    <Text className="mb-2 text-sm font-semibold text-dmeas-navy">
+      {label}
+      {optional && <Text className="font-normal text-slate-400"> (Optional)</Text>}
+    </Text>
   );
 
   return (
@@ -112,6 +108,7 @@ export default function RegisterCustomerScreen({
           paddingHorizontal: 20,
         }}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
         {/* Logo */}
         <View className="mb-5 items-center">
@@ -157,6 +154,7 @@ export default function RegisterCustomerScreen({
           </Text>
         </View>
 
+        {/* Registration Card */}
         <View
           style={{
             width: '100%',
@@ -167,17 +165,51 @@ export default function RegisterCustomerScreen({
             padding: 26,
           }}
         >
-          {/* Full name */}
+          {/* First Name */}
           <View className="mb-4">
-            {renderLabel('Full Name')}
+            {renderLabel('First Name')}
 
             <TextInput
-              value={fullName}
-              onChangeText={setFullName}
-              placeholder="Enter your full name"
+              value={firstName}
+              onChangeText={setFirstName}
+              placeholder="Enter your first name"
               placeholderTextColor="#94a3b8"
               style={inputStyle}
               autoCapitalize="words"
+              autoCorrect={false}
+              editable={!loading}
+            />
+          </View>
+
+          {/* Middle Name */}
+          <View className="mb-4">
+            {renderLabel('Middle Name', true)}
+
+            <TextInput
+              value={middleName}
+              onChangeText={setMiddleName}
+              placeholder="Enter your middle name"
+              placeholderTextColor="#94a3b8"
+              style={inputStyle}
+              autoCapitalize="words"
+              autoCorrect={false}
+              editable={!loading}
+            />
+          </View>
+
+          {/* Last Name */}
+          <View className="mb-4">
+            {renderLabel('Last Name')}
+
+            <TextInput
+              value={lastName}
+              onChangeText={setLastName}
+              placeholder="Enter your last name"
+              placeholderTextColor="#94a3b8"
+              style={inputStyle}
+              autoCapitalize="words"
+              autoCorrect={false}
+              editable={!loading}
             />
           </View>
 
@@ -192,35 +224,8 @@ export default function RegisterCustomerScreen({
               placeholderTextColor="#94a3b8"
               style={inputStyle}
               autoCapitalize="none"
-            />
-          </View>
-
-          {/* Email */}
-          <View className="mb-4">
-            {renderLabel('Email Address')}
-
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="Enter your email address"
-              placeholderTextColor="#94a3b8"
-              style={inputStyle}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-          </View>
-
-          {/* Phone */}
-          <View className="mb-4">
-            {renderLabel('Phone Number')}
-
-            <TextInput
-              value={phoneNumber}
-              onChangeText={setPhoneNumber}
-              placeholder="Enter your phone number"
-              placeholderTextColor="#94a3b8"
-              style={inputStyle}
-              keyboardType="phone-pad"
+              autoCorrect={false}
+              editable={!loading}
             />
           </View>
 
@@ -237,10 +242,13 @@ export default function RegisterCustomerScreen({
                 style={{ ...inputStyle, paddingRight: 75 }}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
+                autoCorrect={false}
+                editable={!loading}
               />
 
               <Pressable
                 onPress={() => setShowPassword(!showPassword)}
+                disabled={loading}
                 style={{
                   position: 'absolute',
                   right: 14,
@@ -254,7 +262,7 @@ export default function RegisterCustomerScreen({
             </View>
           </View>
 
-          {/* Confirm password */}
+          {/* Confirm Password */}
           <View className="mb-5">
             {renderLabel('Confirm Password')}
 
@@ -266,10 +274,14 @@ export default function RegisterCustomerScreen({
               style={inputStyle}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoCorrect={false}
+              editable={!loading}
+              returnKeyType="done"
+              onSubmitEditing={handleRegister}
             />
           </View>
 
-          {/* Error message */}
+          {/* Error Message */}
           {!!(validationError || error) && (
             <View
               style={{
@@ -283,7 +295,7 @@ export default function RegisterCustomerScreen({
             </View>
           )}
 
-          {/* Create account button */}
+          {/* Create Account Button */}
           <Pressable
             onPress={handleRegister}
             disabled={loading}
@@ -303,11 +315,11 @@ export default function RegisterCustomerScreen({
             )}
           </Pressable>
 
-          {/* Login link */}
+          {/* Login Navigation */}
           <View className="flex-row justify-center items-center">
             <Text className="text-sm text-slate-500">Already have an account? </Text>
 
-            <Pressable onPress={onBackToLogin}>
+            <Pressable onPress={onBackToLogin} disabled={loading}>
               <Text className="text-sm font-bold text-dmeas-orange">Sign In</Text>
             </Pressable>
           </View>

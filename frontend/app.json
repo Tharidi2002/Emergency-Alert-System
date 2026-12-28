@@ -2,25 +2,19 @@
   "expo": {
     "name": "DMEAS",
     "slug": "dmeas",
+    "scheme": "dmeas",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "assetBundlePatterns": [
-      "**/*"
-    ],
-    "ios": {
-      "supportsTablet": true
-    },
+    "assetBundlePatterns": ["**/*"],
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF"
-      }
+      "package": "com.ase_cw.dmeas",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": { "backgroundColor": "#FFFFFF" }
     },
     "web": {
       "bundler": "metro"
     },
-    "plugins": [
-      "expo-status-bar"
-    ]
+    "plugins": ["expo-status-bar", "expo-web-browser", "expo-notifications", "@react-native-google-signin/google-signin"]
   }
 }
