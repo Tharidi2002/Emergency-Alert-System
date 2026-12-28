@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { readFile } from '../../services/fileStorage';
-import { createDisaster, getDisaster, getDisasters } from './disaster.service';
+import { createDisaster, getDisaster, getDisasters, updateDisaster } from './disaster.service';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import { getAdminNotifications, markViewed, notifyAdmins } from './incident.notifications';
 import {
@@ -294,6 +294,27 @@ export async function showDisaster(
 ): Promise<void> {
   try {
     response.json(await getDisaster(Number(request.params.id)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Saves the admin's changes to a disaster.
+// TEMPORARY: anyone can use this. Only admins should, once login is ready.
+export async function editDisaster(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  const result = validateIncident(request.body);
+  if (!result.valid) {
+    response.status(400).json({ error: 'Please check the form.', details: result.errors });
+    return;
+  }
+
+  try {
+    await updateDisaster(Number(request.params.id), result.incident);
+    response.json({ message: 'Disaster updated.' });
   } catch (error) {
     next(error);
   }

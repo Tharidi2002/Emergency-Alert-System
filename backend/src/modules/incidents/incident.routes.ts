@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  editDisaster,
   listAttachments,
   listDisasterChoices,
   listDisasters,
@@ -28,6 +29,7 @@ incidentRouter.get('/disaster-records', listDisasters); // Reads all disasters w
 
 // \\d+ means the ID must be a number.
 incidentRouter.get('/disaster-records/:id(\\d+)', showDisaster); // Reads one disaster and its reports
+incidentRouter.put('/disaster-records/:id(\\d+)', editDisaster); // Saves changes to a disaster
 incidentRouter.post('/:id(\\d+)/viewed', viewReport); // Marks a report as opened
 incidentRouter.post('/:id(\\d+)/verify', verifyReport); // Accepts a report
 incidentRouter.post('/:id(\\d+)/reject', rejectReport); // Rejects a report

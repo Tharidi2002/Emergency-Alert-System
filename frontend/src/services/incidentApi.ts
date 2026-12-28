@@ -175,3 +175,8 @@ export async function getDisaster(id: number): Promise<DisasterDetails> {
   const response = await apiClient.get<DisasterDetails>(`/incidents/disaster-records/${id}`);
   return response.data;
 }
+
+// Saves the admin's changes to a disaster.
+export async function updateDisaster(id: number, disaster: IncidentReport): Promise<void> {
+  await apiClient.put(`/incidents/disaster-records/${id}`, disaster);
+}

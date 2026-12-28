@@ -1,16 +1,19 @@
-// The screen where the admin sees the disasters and their reports.
+// The screen where the admin sees and edits the disasters and their reports (US-DR-005).
 
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
+import { DisasterForm } from '../components/DisasterForm';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
 import { SeverityBadge } from '../components/SeverityBadge';
 import {
   getDisaster,
   getDisasters,
+  updateDisaster,
   type DisasterDetails,
   type DisasterRecord,
+  type IncidentReport,
 } from '../services/incidentApi';
 
 const cardStyle = 'rounded-xl border border-slate-200 bg-white p-5';
@@ -20,7 +23,9 @@ export function ManageDisastersScreen(): React.JSX.Element {
   const [disasters, setDisasters] = useState<DisasterRecord[] | null>(null);
   // The disaster that is open. null means the list is showing.
   const [opened, setOpened] = useState<DisasterDetails | null>(null);
+  const [editing, setEditing] = useState(false); // True while the form is showing
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   // Runs once when the screen opens.
   useEffect(() => {
@@ -40,17 +45,56 @@ export function ManageDisastersScreen(): React.JSX.Element {
     }
   }
 
+  async function saveChanges(id: number, changes: IncidentReport): Promise<void> {
+    await updateDisaster(id, changes); // The form shows the message if this fails
+    setEditing(false);
+    setSuccess(`Disaster #${id} was updated.`);
+
+    // Load the new details for this page and for the list.
+    await openDisaster(id);
+    await getDisasters()
+      .then(setDisasters)
+      .catch(() => setError('Could not refresh the list. Please refresh the page.'));
+  }
+
   return (
     <View className="flex-1 bg-page">
       <AppHeader />
 
-      {/* The key makes the page start at the top when another disaster is opened */}
+      {/* The key makes the page start at the top when something else is opened */}
       <ScrollView
-        key={opened?.id ?? 'list'}
+        key={`${opened?.id ?? 'list'}-${editing}`}
         contentContainerClassName="w-full max-w-3xl self-center p-4"
       >
-        {opened ? (
-          <DisasterPage disaster={opened} onBack={() => setOpened(null)} onError={setError} />
+        {opened && editing ? (
+          <>
+            <BackButton text="Cancel editing" onPress={() => setEditing(false)} />
+            <View className={cardStyle}>
+              <Text className="text-xl font-bold text-navy">Edit disaster #{opened.id}</Text>
+              <Text className="mt-1 text-sm text-slate-600">
+                Change the details below, then save.
+              </Text>
+            </View>
+            <DisasterForm
+              start={{
+                name: opened.name,
+                description: opened.description ?? '',
+                disasterTypeId: opened.typeId,
+                severityLevelId: opened.severityId,
+                latitude: opened.latitude,
+                longitude: opened.longitude,
+              }}
+              buttonText="Save Changes"
+              onSave={(changes) => saveChanges(opened.id, changes)}
+            />
+          </>
+        ) : opened ? (
+          <DisasterPage
+            disaster={opened}
+            onBack={() => setOpened(null)}
+            onEdit={() => setEditing(true)}
+            onError={setError}
+          />
         ) : (
           <>
             <View className={cardStyle}>
@@ -95,29 +139,42 @@ export function ManageDisastersScreen(): React.JSX.Element {
         messages={error ? [error] : []}
         onClose={() => setError('')}
       />
+      <MessageBox
+        type="success"
+        title="Done"
+        messages={success ? [success] : []}
+        onClose={() => setSuccess('')}
+      />
     </View>
+  );
+}
+
+function BackButton({ text, onPress }: { text: string; onPress: () => void }): React.JSX.Element {
+  return (
+    <Pressable
+      role="button"
+      onPress={onPress}
+      className="mb-4 self-start rounded-lg border border-navy bg-white px-4 py-2"
+    >
+      <Text className="font-bold text-navy">← {text}</Text>
+    </Pressable>
   );
 }
 
 interface DisasterPageProps {
   disaster: DisasterDetails;
   onBack: () => void;
+  onEdit: () => void;
   onError: (message: string) => void;
 }
 
 // Shows one disaster and all the reports that belong to it.
-function DisasterPage({ disaster, onBack, onError }: DisasterPageProps): React.JSX.Element {
+function DisasterPage({ disaster, onBack, onEdit, onError }: DisasterPageProps): React.JSX.Element {
   const hasLocation = disaster.latitude !== null && disaster.longitude !== null;
 
   return (
     <>
-      <Pressable
-        role="button"
-        onPress={onBack}
-        className="mb-4 self-start rounded-lg border border-navy bg-white px-4 py-2"
-      >
-        <Text className="font-bold text-navy">← Back to all disasters</Text>
-      </Pressable>
+      <BackButton text="Back to all disasters" onPress={onBack} />
 
       <View className={cardStyle}>
         <View className="flex-row items-start justify-between gap-3">
@@ -133,6 +190,13 @@ function DisasterPage({ disaster, onBack, onError }: DisasterPageProps): React.J
         <Text className="mt-3 text-xs text-slate-600">
           Location: {hasLocation ? `${disaster.latitude}, ${disaster.longitude}` : 'Not set'}
         </Text>
+        <Pressable
+          role="button"
+          onPress={onEdit}
+          className="mt-4 self-end rounded-lg bg-navy px-5 py-2"
+        >
+          <Text className="font-bold text-white">Edit</Text>
+        </Pressable>
       </View>
 
       <Text className="mt-6 text-lg font-bold text-navy">Reports ({disaster.reports.length})</Text>

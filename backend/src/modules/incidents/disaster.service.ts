@@ -107,3 +107,31 @@ export async function getDisaster(disasterId: number): Promise<DisasterDetails> 
   );
   return { ...disasters[0], reports };
 }
+
+// Saves the admin's changes to a disaster (US-DR-005).
+export async function updateDisaster(disasterId: number, changes: NewDisaster): Promise<void> {
+  await getDisaster(disasterId); // Stops here with an error if the disaster does not exist
+
+  // Saves only if the severity belongs to the chosen type.
+  // The type must be active, unless the disaster already uses it.
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE disasters d
+     JOIN severity_levels s ON s.SL_ID = ?
+     JOIN disaster_types t ON t.DT_ID = s.DT_ID AND (t.Status = 1 OR t.DT_ID = d.DT_ID)
+     SET d.DisasterName = ?, d.Description = ?, d.DT_ID = t.DT_ID, d.SL_ID = s.SL_ID,
+         d.Location = ST_SRID(POINT(?, ?), 4326)
+     WHERE d.DI_ID = ? AND t.DT_ID = ?`,
+    [
+      changes.severityLevelId,
+      changes.name,
+      changes.description,
+      changes.longitude,
+      changes.latitude,
+      disasterId,
+      changes.disasterTypeId,
+    ],
+  );
+  if (result.affectedRows === 0) {
+    throw new IncidentError('Disaster type or severity level is not valid.', 400);
+  }
+}
