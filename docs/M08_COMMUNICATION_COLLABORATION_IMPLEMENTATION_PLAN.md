@@ -485,6 +485,8 @@ Prepare M08 on the existing `tharidi` branch without creating another branch or 
 4. Reserve frontend folders and M08 types.
 5. Define DTO and API contracts.
 6. Record all database operations that will be read, insert, update, or deactivate.
+7. Mount the proposed `/api/m08` endpoints. Until later stages implement behavior, each registered endpoint must return an explicit HTTP 501 response; unknown paths must continue to use the standard 404 response.
+8. Define backend and frontend DTOs plus the database-aligned event, audience, and device-platform types.
 
 ### Database Work
 
@@ -497,6 +499,8 @@ Prepare M08 on the existing `tharidi` branch without creating another branch or 
 - Backend starts successfully.
 - Backend health endpoint still passes.
 - Frontend builds or type-checks.
+- Every proposed M08 route returns the documented 501 placeholder response, and an unknown M08 path returns the standard 404 response.
+- Backend and frontend enum/type declarations match the documented M08 API and database contract.
 - No contract file contains credentials or live tokens.
 
 ### Stage Exit Criteria
