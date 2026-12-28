@@ -2,11 +2,13 @@ import { Router } from 'express';
 import {
   listAttachments,
   listDisasterChoices,
+  listDisasters,
   listNewIncidents,
   listNotifications,
   listReportOptions,
   rejectReport,
   showAttachment,
+  showDisaster,
   submitDisaster,
   submitIncident,
   uploadAttachment,
@@ -22,8 +24,10 @@ incidentRouter.get('/notifications', listNotifications); // Reads the admin's no
 incidentRouter.get('/disasters', listDisasterChoices); // Reads the existing disasters
 incidentRouter.post('/disasters', submitDisaster); // Creates a disaster without a report
 incidentRouter.post('/', submitIncident); // Saves a report
+incidentRouter.get('/disaster-records', listDisasters); // Reads all disasters with their details
 
 // \\d+ means the ID must be a number.
+incidentRouter.get('/disaster-records/:id(\\d+)', showDisaster); // Reads one disaster and its reports
 incidentRouter.post('/:id(\\d+)/viewed', viewReport); // Marks a report as opened
 incidentRouter.post('/:id(\\d+)/verify', verifyReport); // Accepts a report
 incidentRouter.post('/:id(\\d+)/reject', rejectReport); // Rejects a report

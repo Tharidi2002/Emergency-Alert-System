@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { readFile } from '../../services/fileStorage';
-import { createDisaster } from './disaster.service';
+import { createDisaster, getDisaster, getDisasters } from './disaster.service';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import { getAdminNotifications, markViewed, notifyAdmins } from './incident.notifications';
 import {
@@ -266,6 +266,34 @@ export async function viewReport(
   try {
     await markViewed(Number(request.params.id), TEST_ADMIN_ID);
     response.json({ message: 'Report marked as viewed.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends the list of disasters to the admin.
+// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+export async function listDisasters(
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getDisasters());
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Sends one disaster and the reports that belong to it.
+// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+export async function showDisaster(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    response.json(await getDisaster(Number(request.params.id)));
   } catch (error) {
     next(error);
   }

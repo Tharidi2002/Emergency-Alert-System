@@ -114,7 +114,7 @@ export async function getNewIncidents(): Promise<IncidentSummary[]> {
   const [rows] = await pool.query<(IncidentSummary & RowDataPacket)[]>(
     `SELECT i.IN_ID AS id, i.Name AS name, i.Description AS description,
             d.TypeName AS type, s.Level_Name AS severity,
-            ST_Latitude(i.Location) AS latitude, ST_Longitude(i.Location) AS longitude,
+                        ST_Y(ST_SRID(i.Location, 0)) AS latitude, ST_X(ST_SRID(i.Location, 0)) AS longitude,
             DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS reportedAt
      FROM incidents i
      JOIN disaster_types d ON d.DT_ID = i.DT_ID

@@ -136,3 +136,42 @@ export async function getNotifications(): Promise<AdminNotification[]> {
 export async function markReportViewed(incidentId: number): Promise<void> {
   await apiClient.post(`/incidents/${incidentId}/viewed`);
 }
+
+export interface DisasterRecord {
+  id: number;
+  name: string;
+  description: string | null;
+  typeId: number;
+  type: string;
+  severityId: number;
+  severity: string;
+  latitude: number | null;
+  longitude: number | null;
+  createdAt: string;
+  reportCount: number;
+}
+
+export interface LinkedReport {
+  id: number;
+  name: string;
+  description: string | null;
+  type: string;
+  severity: string;
+  reportedAt: string;
+}
+
+export interface DisasterDetails extends DisasterRecord {
+  reports: LinkedReport[];
+}
+
+// Gets all the disasters, newest first.
+export async function getDisasters(): Promise<DisasterRecord[]> {
+  const response = await apiClient.get<DisasterRecord[]>('/incidents/disaster-records');
+  return response.data;
+}
+
+// Gets one disaster and the reports that belong to it.
+export async function getDisaster(id: number): Promise<DisasterDetails> {
+  const response = await apiClient.get<DisasterDetails>(`/incidents/disaster-records/${id}`);
+  return response.data;
+}
