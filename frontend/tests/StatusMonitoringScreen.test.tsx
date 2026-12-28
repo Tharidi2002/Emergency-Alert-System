@@ -328,4 +328,118 @@ describe('Module 04 Dedicated Role Screens', () => {
     expect(screen.queryByText('Save Operational Status')).toBeNull();
     expect(screen.queryByText('Apply Disaster Status')).toBeNull();
   });
+
+  it('CivilianIncidentProgressScreen filters closed/unverified records publicly and loads My Reports for the reporter', async () => {
+    mockGetDisasterStatuses.mockResolvedValue({
+      count: 2,
+      items: [
+        {
+          disasterId: 10,
+          disasterName: 'Active Port Fire',
+          description: 'Ongoing emergency',
+          disasterType: 'Fire',
+          severityLevel: 'High',
+          severityNo: 3,
+          severityColor: '#DC2626',
+          location: { longitude: 79.845, latitude: 6.9497 },
+          eventCreatedAt: '2026-12-22T03:00:00.000Z',
+          directStatusId: 2,
+          directStatus: 'Verified',
+          displayStatus: 'On Scene',
+          statusSource: 'derived',
+          eligibleForClosure: false,
+          linkedIncidentCount: 1,
+        },
+        {
+          disasterId: 12,
+          disasterName: 'Finished Flood Event',
+          description: 'All incidents resolved',
+          disasterType: 'Flood',
+          severityLevel: 'High',
+          severityNo: 3,
+          severityColor: '#DC2626',
+          location: { longitude: 79.8612, latitude: 6.9271 },
+          eventCreatedAt: '2026-11-12T07:45:00.000Z',
+          directStatusId: 2,
+          directStatus: 'Verified',
+          displayStatus: 'Eligible for Closure',
+          statusSource: 'derived',
+          eligibleForClosure: true,
+          linkedIncidentCount: 1,
+        },
+      ],
+    });
+    mockGetIncidents.mockImplementation(async (filters) => {
+      if (filters?.recordedBy === 99) {
+        return {
+          count: 1,
+          items: [
+            {
+              incidentId: 202,
+              name: 'My Pending Report',
+              description: 'Awaiting review',
+              disasterType: 'Flood',
+              severityLevel: 'Low',
+              severityNo: 1,
+              severityColor: '#16A34A',
+              currentStatusId: 1,
+              currentStatus: 'Reported',
+              location: { longitude: 79.8612, latitude: 6.9271 },
+              recordedAt: '2026-12-27T04:30:00.000Z',
+              linkedDisaster: null,
+            },
+          ],
+        };
+      }
+      return {
+        count: 2,
+        items: [
+          {
+            incidentId: 201,
+            name: 'Unverified Submission',
+            description: 'Not verified yet',
+            disasterType: 'Fire',
+            severityLevel: 'Low',
+            severityNo: 1,
+            severityColor: '#16A34A',
+            currentStatusId: 1,
+            currentStatus: 'Incident Recorded',
+            location: { longitude: 79.8612, latitude: 6.9271 },
+            recordedAt: '2026-12-27T04:00:00.000Z',
+            linkedDisaster: null,
+          },
+          {
+            incidentId: 203,
+            name: 'Verified Fire Response',
+            description: 'Responders active',
+            disasterType: 'Fire',
+            severityLevel: 'High',
+            severityNo: 3,
+            severityColor: '#DC2626',
+            currentStatusId: 6,
+            currentStatus: 'On Scene',
+            location: { longitude: 79.8475, latitude: 6.951 },
+            recordedAt: '2026-12-27T05:00:00.000Z',
+            linkedDisaster: { disasterId: 10, disasterName: 'Active Port Fire' },
+          },
+        ],
+      };
+    });
+
+    render(<CivilianIncidentProgressScreen actor={CIVILIAN_ACTOR} />);
+    expect(await screen.findByText('Active Port Fire')).toBeTruthy();
+    expect(screen.queryByText('Finished Flood Event')).toBeNull();
+
+    fireEvent.press(screen.getByText('Incident Progress'));
+    expect(await screen.findByText('Verified Fire Response')).toBeTruthy();
+    expect(screen.queryByText('Unverified Submission')).toBeNull();
+
+    fireEvent.press(screen.getByText('My Reports'));
+    expect(await screen.findByText('My Pending Report')).toBeTruthy();
+    expect(mockGetIncidents).toHaveBeenCalledWith({
+      recordedBy: 99,
+      search: undefined,
+      severity: undefined,
+    });
+  });
 });

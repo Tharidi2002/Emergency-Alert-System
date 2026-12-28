@@ -15,12 +15,26 @@ export function getErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export function formatTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
+export function formatTimestamp(value: string | null | undefined): string {
+  if (!value) {
+    return 'N/A';
   }
-  return date.toLocaleString();
+  const raw = value.trim();
+  const hasZone = /([zZ]|[+-]\d{2}:?\d{2})$/.test(raw);
+  const normalized = hasZone ? raw : `${raw.replace(' ', 'T')}Z`;
+  const parsed = new Date(normalized);
+  if (Number.isNaN(parsed.getTime())) {
+    return raw;
+  }
+  return parsed.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
 }
 
 export function formatCoordinates(location: Coordinates | null): string {

@@ -83,7 +83,7 @@ export function TrendColumnChart({
                       className="w-6 rounded-t-md"
                       style={{
                         height: disasterHeight,
-                        backgroundColor: point.disasterCount > 0 ? '#0A2540' : '#E2E8F0',
+                        backgroundColor: point.disasterCount > 0 ? '#0c2742' : '#E2E8F0',
                       }}
                     />
                   </View>
@@ -96,7 +96,7 @@ export function TrendColumnChart({
                       className="w-6 rounded-t-md"
                       style={{
                         height: incidentHeight,
-                        backgroundColor: point.incidentCount > 0 ? '#FF6B00' : '#E2E8F0',
+                        backgroundColor: point.incidentCount > 0 ? '#fd6f03' : '#E2E8F0',
                       }}
                     />
                   </View>
@@ -253,10 +253,10 @@ export function ResponseTimeBarChart({
   report: ResponseTimeReport;
 }): React.JSX.Element {
   const stages = [
-    { label: 'Verification', value: report.avgVerificationMinutes, color: '#0A2540' },
-    { label: 'Authority Allocation', value: report.avgAllocationMinutes, color: '#1E4E79' },
-    { label: 'Team Dispatch', value: report.avgDispatchMinutes, color: '#FF6B00' },
-    { label: 'Full Resolution', value: report.avgResolutionMinutes, color: '#0F766E' },
+    { label: 'Verification', value: report.avgVerificationMinutes, color: '#0c2742' },
+    { label: 'Authority Allocation', value: report.avgAllocationMinutes, color: '#143a60' },
+    { label: 'Team Dispatch', value: report.avgDispatchMinutes, color: '#fd6f03' },
+    { label: 'Full Resolution', value: report.avgResolutionMinutes, color: '#07cefe' },
   ];
 
   const maxMinutes = Math.max(

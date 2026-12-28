@@ -202,6 +202,7 @@ export interface IncidentFilterOptions {
   severity?: string;
   status?: string;
   disasterId?: number;
+  recordedBy?: number;
 }
 
 export interface StatusUpdateResult {

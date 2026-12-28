@@ -16,8 +16,6 @@ import { IncidentCard } from '../../components/status/IncidentCard';
 import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
 import { SplitWorkspace, WIDE_BREAKPOINT } from '../../components/status/SplitWorkspace';
 import { StatusTimeline, TeamNotesTimeline } from '../../components/status/StatusTimeline';
-import { extractSampleIncidentList } from '../../constants/sampleStatusData';
-import { useSampleStatus } from '../../context/SampleStatusContext';
 import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import {
   createStatusType,
@@ -47,21 +45,23 @@ import {
 
 export interface RoleStatusScreenProps {
   actor: ActorSession;
-  previewMode?: boolean;
 }
 
 type AdminTab = 'disasters' | 'incidents' | 'catalog';
 type ScopeFilter = 'All' | StatusScope;
 
 const SCOPE_OPTIONS: ReadonlyArray<ScopeFilter> = ['All', 'Administrator', 'Authorities', 'Team'];
+const DISASTER_CLOSURE_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled']);
+
+function isClosureStatusName(name: string): boolean {
+  return DISASTER_CLOSURE_STATUS_NAMES.has(name.trim().toLowerCase());
+}
 
 export function AdminStatusDashboardScreen({
   actor,
-  previewMode = false,
 }: RoleStatusScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE_BREAKPOINT;
-  const { sampleState, setSampleState } = useSampleStatus();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('disasters');
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,22 +98,6 @@ export function AdminStatusDashboardScreen({
       }
       setDisastersError(null);
 
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        const filtered = Object.values(sampleState.disasters).filter((item) => {
-          const textMatch =
-            q.length === 0 ||
-            `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
-              .toLowerCase()
-              .includes(q);
-          const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-          return textMatch && sevMatch;
-        });
-        setDisasters(filtered);
-        setDisastersLoading(false);
-        return;
-      }
-
       try {
         const res = await getDisasterStatuses({
           search: searchQuery.trim() || undefined,
@@ -129,7 +113,7 @@ export function AdminStatusDashboardScreen({
         setDisastersLoading(false);
       }
     },
-    [previewMode, sampleState.disasters, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
   );
 
   const loadIncidents = useCallback(
@@ -138,20 +122,6 @@ export function AdminStatusDashboardScreen({
         setIncidentsLoading(true);
       }
       setIncidentsError(null);
-
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        const filtered = extractSampleIncidentList(sampleState).filter((item) => {
-          const textMatch =
-            q.length === 0 ||
-            `${item.name} ${item.disasterType} ${item.currentStatus}`.toLowerCase().includes(q);
-          const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-          return textMatch && sevMatch;
-        });
-        setIncidents(filtered);
-        setIncidentsLoading(false);
-        return;
-      }
 
       try {
         const res = await getIncidents({
@@ -168,7 +138,7 @@ export function AdminStatusDashboardScreen({
         setIncidentsLoading(false);
       }
     },
-    [previewMode, sampleState, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
   );
 
   const loadCatalog = useCallback(
@@ -177,12 +147,6 @@ export function AdminStatusDashboardScreen({
         setCatalogLoading(true);
       }
       setCatalogError(null);
-
-      if (previewMode) {
-        setStatusTypes(sampleState.statusTypes);
-        setCatalogLoading(false);
-        return;
-      }
 
       try {
         const res = await getStatusTypes(undefined, true);
@@ -196,7 +160,7 @@ export function AdminStatusDashboardScreen({
         setCatalogLoading(false);
       }
     },
-    [previewMode, sampleState.statusTypes],
+    [],
   );
 
   useEffect(() => {
@@ -239,7 +203,7 @@ export function AdminStatusDashboardScreen({
     selectedIncident,
   ]);
 
-  const liveState = useLiveStatusSync(syncFromServer, previewMode);
+  const liveState = useLiveStatusSync(syncFromServer, false);
 
   const openDisaster = async (disasterId: number, keepMessage = false): Promise<void> => {
     setDetailLoading(true);
@@ -247,18 +211,26 @@ export function AdminStatusDashboardScreen({
       setFeedback(null);
     }
 
-    if (previewMode) {
-      const found = sampleState.disasters[disasterId] ?? null;
-      setSelectedDisaster(found);
-      setChosenStatusId(found?.directStatusId ?? null);
-      setDetailLoading(false);
-      return;
-    }
-
     try {
       const detail = await getDisasterStatusById(disasterId);
       setSelectedDisaster(detail);
-      setChosenStatusId(detail.directStatusId);
+      if (detail.eligibleForClosure) {
+        const defaultClosure = statusTypes.find(
+          (st) => st.isActive && st.scope === 'Administrator' && isClosureStatusName(st.name),
+        );
+        const matchesClosure =
+          detail.directStatusId !== null &&
+          statusTypes.some(
+            (st) =>
+              st.id === detail.directStatusId &&
+              st.isActive &&
+              st.scope === 'Administrator' &&
+              isClosureStatusName(st.name),
+          );
+        setChosenStatusId(matchesClosure ? detail.directStatusId : (defaultClosure?.id ?? null));
+      } else {
+        setChosenStatusId(detail.directStatusId);
+      }
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -272,12 +244,6 @@ export function AdminStatusDashboardScreen({
   const openIncident = async (incidentId: number): Promise<void> => {
     setIncidentLoading(true);
     setFeedback(null);
-
-    if (previewMode) {
-      setSelectedIncident(sampleState.incidents[incidentId] ?? null);
-      setIncidentLoading(false);
-      return;
-    }
 
     try {
       const detail = await getIncidentProgress(incidentId, actor);
@@ -300,56 +266,6 @@ export function AdminStatusDashboardScreen({
 
     setSaving(true);
     setFeedback(null);
-
-    if (previewMode) {
-      const target = sampleState.statusTypes.find((st) => st.id === chosenStatusId);
-      if (!target) {
-        setSaving(false);
-        return;
-      }
-
-      if (selectedDisaster.linkedIncidentCount > 0 && !selectedDisaster.eligibleForClosure) {
-        setFeedback({
-          kind: 'error',
-          message:
-            'Status is derived from active linked incidents until all incidents are closed.',
-        });
-        setSaving(false);
-        return;
-      }
-
-      const updated: DisasterStatusDetail = {
-        ...selectedDisaster,
-        directStatusId: target.id,
-        directStatus: target.name,
-        displayStatus: target.name,
-        eligibleForClosure: false,
-        history: [
-          ...selectedDisaster.history,
-          {
-            historyId: Date.now(),
-            statusName: target.name,
-            statusScope: target.scope,
-            previousStatus: selectedDisaster.directStatus,
-            effectedAt: new Date().toISOString(),
-            changedByUserId: actor.userId,
-            changedByName: actor.displayName,
-          },
-        ],
-      };
-
-      setSampleState((prev) => ({
-        ...prev,
-        disasters: { ...prev.disasters, [selectedDisaster.disasterId]: updated },
-      }));
-      setSelectedDisaster(updated);
-      setFeedback({
-        kind: 'success',
-        message: `Disaster #${selectedDisaster.disasterId} updated to ${target.name}.`,
-      });
-      setSaving(false);
-      return;
-    }
 
     try {
       const result = await updateDisasterStatus(selectedDisaster.disasterId, chosenStatusId, actor);
@@ -379,32 +295,6 @@ export function AdminStatusDashboardScreen({
     setSaving(true);
     setFeedback(null);
 
-    if (previewMode) {
-      const exists = sampleState.statusTypes.some(
-        (st) => st.scope === newStatusScope && st.name.toLowerCase() === trimmed.toLowerCase(),
-      );
-      if (exists) {
-        setFeedback({
-          kind: 'error',
-          message: `Status "${trimmed}" already exists under ${newStatusScope}.`,
-        });
-        setSaving(false);
-        return;
-      }
-      const nextId = sampleState.statusTypes.reduce((max, st) => Math.max(max, st.id), 0) + 1;
-      setSampleState((prev) => ({
-        ...prev,
-        statusTypes: [
-          ...prev.statusTypes,
-          { id: nextId, name: trimmed, scope: newStatusScope, isActive: true },
-        ],
-      }));
-      setNewStatusName('');
-      setFeedback({ kind: 'success', message: `Created status "${trimmed}" (${newStatusScope}).` });
-      setSaving(false);
-      return;
-    }
-
     try {
       const created = await createStatusType(
         { name: trimmed, scope: newStatusScope, isActive: true },
@@ -427,21 +317,6 @@ export function AdminStatusDashboardScreen({
     setSaving(true);
     setFeedback(null);
 
-    if (previewMode) {
-      setSampleState((prev) => ({
-        ...prev,
-        statusTypes: prev.statusTypes.map((st) =>
-          st.id === item.id ? { ...st, isActive: !st.isActive } : st,
-        ),
-      }));
-      setFeedback({
-        kind: 'success',
-        message: `${item.name} is now ${!item.isActive ? 'Active' : 'Inactive'}.`,
-      });
-      setSaving(false);
-      return;
-    }
-
     try {
       const updated = await updateStatusTypeState(item.id, !item.isActive, actor);
       setFeedback({
@@ -462,6 +337,22 @@ export function AdminStatusDashboardScreen({
   const adminStatuses = useMemo(
     () => statusTypes.filter((st) => st.isActive && st.scope === 'Administrator'),
     [statusTypes],
+  );
+
+  const closureStatuses = useMemo(
+    () => adminStatuses.filter((st) => isClosureStatusName(st.name)),
+    [adminStatuses],
+  );
+
+  const selectableDisasterStatuses = selectedDisaster?.eligibleForClosure
+    ? closureStatuses
+    : adminStatuses;
+
+  const isSelectedDisasterClosed = Boolean(
+    selectedDisaster &&
+      selectedDisaster.linkedIncidentCount > 0 &&
+      !selectedDisaster.eligibleForClosure &&
+      isClosureStatusName(selectedDisaster.displayStatus),
   );
 
   const visibleCatalog = useMemo(
@@ -500,18 +391,24 @@ export function AdminStatusDashboardScreen({
         </Text>
         {selectedDisaster.linkedIncidentCount > 0 && !selectedDisaster.eligibleForClosure ? (
           <Text className="text-sm leading-5 text-slate-500">
-            Status is automatically derived from active linked incidents. Close or resolve all
-            linked incidents before closing this disaster.
+            {isSelectedDisasterClosed
+              ? 'This disaster has been formally closed. If a linked incident is reopened or a new active incident is attached, its status will update automatically.'
+              : 'Status is automatically derived from active linked incidents. Close or resolve all linked incidents before closing this disaster.'}
           </Text>
         ) : (
           <>
             <Text className="text-sm leading-5 text-slate-500">
               {selectedDisaster.eligibleForClosure
-                ? 'All linked incidents are closed. Select a closure status below.'
+                ? 'All linked incidents are closed or resolved. Select a closure status below.'
                 : 'No linked incidents. Select a direct disaster status below.'}
             </Text>
+            {selectableDisasterStatuses.length === 0 ? (
+              <Text className="text-xs font-semibold text-amber-700">
+                No active closure statuses configured in Status Catalog.
+              </Text>
+            ) : null}
             <View className="flex-row flex-wrap gap-2">
-              {adminStatuses.map((st) => {
+              {selectableDisasterStatuses.map((st) => {
                 const active = chosenStatusId === st.id;
                 return (
                   <Pressable
@@ -534,7 +431,7 @@ export function AdminStatusDashboardScreen({
             <Pressable
               accessibilityRole="button"
               className="mt-1 self-start rounded-lg bg-alertOrange px-3.5 py-2"
-              disabled={saving}
+              disabled={saving || selectableDisasterStatuses.length === 0 || chosenStatusId === null}
               onPress={() => void applyDisasterStatus()}
             >
               <Text className="text-xs font-bold text-white">

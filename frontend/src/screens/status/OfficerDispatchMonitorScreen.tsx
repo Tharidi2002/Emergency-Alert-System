@@ -16,8 +16,6 @@ import { IncidentCard } from '../../components/status/IncidentCard';
 import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
 import { SplitWorkspace, WIDE_BREAKPOINT } from '../../components/status/SplitWorkspace';
 import { StatusTimeline, TeamNotesTimeline } from '../../components/status/StatusTimeline';
-import { extractSampleIncidentList } from '../../constants/sampleStatusData';
-import { useSampleStatus } from '../../context/SampleStatusContext';
 import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import {
   getAuthorityAllocations,
@@ -56,13 +54,17 @@ const ALLOCATION_OPTIONS: ReadonlyArray<AllocationStatusValue> = [
   'Cancelled',
 ];
 
+const CLOSED_INCIDENT_STATUSES = new Set(['closed', 'resolved', 'completed', 'cancelled', 'rejected']);
+
+function isClosedIncidentStatus(statusName: string): boolean {
+  return CLOSED_INCIDENT_STATUSES.has(statusName.trim().toLowerCase());
+}
+
 export function OfficerDispatchMonitorScreen({
   actor,
-  previewMode = false,
 }: RoleStatusScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE_BREAKPOINT;
-  const { sampleState, setSampleState } = useSampleStatus();
 
   const [activeTab, setActiveTab] = useState<OfficerTab>('allocations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,12 +99,6 @@ export function OfficerDispatchMonitorScreen({
       }
       setAllocationsError(null);
 
-      if (previewMode) {
-        setAllocations(sampleState.allocations);
-        setAllocationsLoading(false);
-        return;
-      }
-
       try {
         const res = await getAuthorityAllocations(actor);
         setAllocations(res.items);
@@ -115,14 +111,10 @@ export function OfficerDispatchMonitorScreen({
         setAllocationsLoading(false);
       }
     },
-    [actor, previewMode, sampleState.allocations],
+    [actor],
   );
 
   const loadStatuses = useCallback(async (): Promise<void> => {
-    if (previewMode) {
-      setStatusTypes(sampleState.statusTypes);
-      return;
-    }
 
     try {
       const res = await getStatusTypes();
@@ -130,7 +122,7 @@ export function OfficerDispatchMonitorScreen({
     } catch {
       setStatusTypes([]);
     }
-  }, [previewMode, sampleState.statusTypes]);
+  }, []);
 
   const loadDisasters = useCallback(
     async (silent = false): Promise<void> => {
@@ -138,23 +130,6 @@ export function OfficerDispatchMonitorScreen({
         setDisastersLoading(true);
       }
       setDisastersError(null);
-
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        setDisasters(
-          Object.values(sampleState.disasters).filter((item) => {
-            const textMatch =
-              q.length === 0 ||
-              `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
-                .toLowerCase()
-                .includes(q);
-            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-            return textMatch && sevMatch;
-          }),
-        );
-        setDisastersLoading(false);
-        return;
-      }
 
       try {
         const res = await getDisasterStatuses({
@@ -171,7 +146,7 @@ export function OfficerDispatchMonitorScreen({
         setDisastersLoading(false);
       }
     },
-    [previewMode, sampleState.disasters, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
   );
 
   const loadIncidents = useCallback(
@@ -180,21 +155,6 @@ export function OfficerDispatchMonitorScreen({
         setIncidentsLoading(true);
       }
       setIncidentsError(null);
-
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        setIncidents(
-          extractSampleIncidentList(sampleState).filter((item) => {
-            const textMatch =
-              q.length === 0 ||
-              `${item.name} ${item.disasterType} ${item.currentStatus}`.toLowerCase().includes(q);
-            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-            return textMatch && sevMatch;
-          }),
-        );
-        setIncidentsLoading(false);
-        return;
-      }
 
       try {
         const res = await getIncidents({
@@ -211,7 +171,7 @@ export function OfficerDispatchMonitorScreen({
         setIncidentsLoading(false);
       }
     },
-    [previewMode, sampleState, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
   );
 
   useEffect(() => {
@@ -256,7 +216,7 @@ export function OfficerDispatchMonitorScreen({
     selectedIncident,
   ]);
 
-  const liveState = useLiveStatusSync(syncFromServer, previewMode);
+  const liveState = useLiveStatusSync(syncFromServer, false);
 
   const changeAllocationStatus = async (
     allocationId: number,
@@ -264,32 +224,6 @@ export function OfficerDispatchMonitorScreen({
   ): Promise<void> => {
     setSaving(true);
     setFeedback(null);
-
-    if (previewMode) {
-      setSampleState((prev) => {
-        const nextAllocations = prev.allocations.map((alloc) =>
-          alloc.allocationId === allocationId ? { ...alloc, allocationStatus: nextStatus } : alloc,
-        );
-        const nextIncidents = { ...prev.incidents };
-        for (const key of Object.keys(nextIncidents)) {
-          const id = Number(key);
-          const inc = nextIncidents[id];
-          nextIncidents[id] = {
-            ...inc,
-            allocations: inc.allocations.map((a) =>
-              a.allocationId === allocationId ? { ...a, allocationStatus: nextStatus } : a,
-            ),
-          };
-        }
-        return { ...prev, allocations: nextAllocations, incidents: nextIncidents };
-      });
-      setFeedback({
-        kind: 'success',
-        message: `Allocation #${allocationId} status updated to ${nextStatus}.`,
-      });
-      setSaving(false);
-      return;
-    }
 
     try {
       const result = await updateAllocationStatus(allocationId, nextStatus, actor);
@@ -311,64 +245,6 @@ export function OfficerDispatchMonitorScreen({
   const changeTeamDispatch = async (teamAllocationId: number, statusId: number): Promise<void> => {
     setSaving(true);
     setFeedback(null);
-
-    if (previewMode) {
-      const target = sampleState.statusTypes.find((st) => st.id === statusId);
-      if (!target) {
-        setSaving(false);
-        return;
-      }
-      const note = dispatchNotes.trim() || null;
-      const now = new Date().toISOString();
-
-      setSampleState((prev) => {
-        const nextAllocations = prev.allocations.map((alloc) => ({
-          ...alloc,
-          teams: alloc.teams.map((t) =>
-            t.teamAllocationId === teamAllocationId
-              ? { ...t, currentTeamStatusId: target.id, currentTeamStatus: target.name }
-              : t,
-          ),
-        }));
-        const nextIncidents = { ...prev.incidents };
-        for (const key of Object.keys(nextIncidents)) {
-          const incId = Number(key);
-          const inc = nextIncidents[incId];
-          const matched = inc.allocations.find((a) => a.teamAllocationId === teamAllocationId);
-          if (matched) {
-            nextIncidents[incId] = {
-              ...inc,
-              allocations: inc.allocations.map((a) =>
-                a.teamAllocationId === teamAllocationId
-                  ? { ...a, currentTeamStatusId: target.id, currentTeamStatus: target.name }
-                  : a,
-              ),
-              teamHistory: [
-                ...inc.teamHistory,
-                {
-                  historyId: Date.now(),
-                  teamAllocationId,
-                  statusName: target.name,
-                  previousStatus: matched.currentTeamStatus,
-                  changedByUserId: actor.userId,
-                  changedByName: actor.displayName,
-                  changedAt: now,
-                  notes: note,
-                },
-              ],
-            };
-          }
-        }
-        return { ...prev, allocations: nextAllocations, incidents: nextIncidents };
-      });
-      setDispatchNotes('');
-      setFeedback({
-        kind: 'success',
-        message: `Team deployment #${teamAllocationId} updated to ${target.name}.`,
-      });
-      setSaving(false);
-      return;
-    }
 
     try {
       const result = await updateTeamAllocationStatus(
@@ -396,12 +272,6 @@ export function OfficerDispatchMonitorScreen({
     setDetailLoading(true);
     setFeedback(null);
 
-    if (previewMode) {
-      setSelectedDisaster(sampleState.disasters[disasterId] ?? null);
-      setDetailLoading(false);
-      return;
-    }
-
     try {
       const detail = await getDisasterStatusById(disasterId);
       setSelectedDisaster(detail);
@@ -419,12 +289,6 @@ export function OfficerDispatchMonitorScreen({
     setIncidentLoading(true);
     setFeedback(null);
 
-    if (previewMode) {
-      setSelectedIncident(sampleState.incidents[incidentId] ?? null);
-      setIncidentLoading(false);
-      return;
-    }
-
     try {
       const detail = await getIncidentProgress(incidentId, actor);
       setSelectedIncident(detail);
@@ -441,7 +305,7 @@ export function OfficerDispatchMonitorScreen({
   const dispatchStatuses = useMemo(
     () =>
       statusTypes.filter(
-        (st) => st.isActive && (st.scope === 'Authorities' || st.scope === 'Team'),
+        (st) => st.isActive && st.scope === 'Authorities',
       ),
     [statusTypes],
   );
@@ -668,6 +532,11 @@ export function OfficerDispatchMonitorScreen({
                       />
                     </View>
 
+                    {isClosedIncidentStatus(alloc.incidentStatus) ? (
+                      <Text className="mt-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">
+                        Incident is already {alloc.incidentStatus}. Allocation and team dispatch controls are locked.
+                      </Text>
+                    ) : null}
                     <Text className="mb-1.5 mt-3 text-xs font-bold text-slate-700">
                       Update Allocation Status
                     </Text>
@@ -679,8 +548,8 @@ export function OfficerDispatchMonitorScreen({
                             accessibilityRole="button"
                             className={`rounded-full border px-3 py-1.5 ${
                               active ? 'border-cobalt bg-cobalt' : 'border-slate-300 bg-white'
-                            }`}
-                            disabled={saving}
+                            } ${isClosedIncidentStatus(alloc.incidentStatus) ? 'opacity-50' : ''}`}
+                            disabled={saving || isClosedIncidentStatus(alloc.incidentStatus)}
                             key={option}
                             onPress={() => void changeAllocationStatus(alloc.allocationId, option)}
                           >
@@ -726,8 +595,8 @@ export function OfficerDispatchMonitorScreen({
                                     active
                                       ? 'border-cobalt bg-cobalt'
                                       : 'border-slate-300 bg-white'
-                                  }`}
-                                  disabled={saving}
+                                  } ${isClosedIncidentStatus(alloc.incidentStatus) ? 'opacity-50' : ''}`}
+                                  disabled={saving || isClosedIncidentStatus(alloc.incidentStatus)}
                                   key={st.id}
                                   onPress={() =>
                                     void changeTeamDispatch(team.teamAllocationId, st.id)

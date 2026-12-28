@@ -242,11 +242,27 @@ export async function getIncidentList(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const recordedByQuery = request.query.recordedBy;
+    const rawRecordedBy =
+      typeof recordedByQuery === 'string'
+        ? recordedByQuery.trim()
+        : Array.isArray(recordedByQuery) && typeof recordedByQuery[0] === 'string'
+          ? recordedByQuery[0].trim()
+          : '';
+    let recordedBy: number | undefined;
+    if (rawRecordedBy.length > 0) {
+      const parsedRecordedBy = Number(rawRecordedBy);
+      if (!Number.isInteger(parsedRecordedBy) || parsedRecordedBy <= 0) {
+        throw new HttpError(400, 'recordedBy must be a positive integer.');
+      }
+      recordedBy = parsedRecordedBy;
+    }
     const rawDisasterId = getOptionalQueryString(request.query.disasterId);
     const disasterId =
       rawDisasterId !== undefined ? parsePositiveId(rawDisasterId, 'disasterId') : undefined;
 
     const items = await listIncidents({
+      recordedBy,
       search: getOptionalQueryString(request.query.search),
       severity: getOptionalQueryString(request.query.severity),
       status: getOptionalQueryString(request.query.status),

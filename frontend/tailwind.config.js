@@ -5,10 +5,10 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        cobalt: '#0A2540',
-        cobaltLight: '#13375B',
-        alertOrange: '#FF6B00',
-        signalCyan: '#00D2FF',
+        cobalt: '#0c2742',
+        cobaltLight: '#143a60',
+        alertOrange: '#fd6f03',
+        signalCyan: '#07cefe',
       },
     },
   },

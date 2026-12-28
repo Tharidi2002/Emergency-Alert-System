@@ -65,7 +65,7 @@ export function InspectorEmptyState({
   if (loading) {
     return (
       <View className="min-h-[240px] items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-white p-7">
-        <ActivityIndicator accessibilityLabel={loadingLabel} color="#0A2540" />
+        <ActivityIndicator accessibilityLabel={loadingLabel} color="#0c2742" />
         <Text className="text-sm text-slate-500">Loading details...</Text>
       </View>
     );

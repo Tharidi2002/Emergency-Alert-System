@@ -17,7 +17,6 @@ import {
 } from '../../components/reports/AnalyticsCharts';
 import { SelectBox } from '../../components/reports/SelectBox';
 import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
-import { buildSampleAnalytics, buildSampleCsv } from '../../constants/sampleReportsData';
 import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import { downloadReportExport, getAnalyticsDashboard } from '../../services/reportsApi';
 import type {
@@ -36,7 +35,6 @@ import {
 
 export interface ReportsAnalyticsScreenProps {
   actor: ActorSession;
-  previewMode?: boolean;
 }
 
 type ReportTab = 'overview' | 'response' | 'regions' | 'records';
@@ -78,7 +76,6 @@ function formatMinutes(value: number | null): string {
 
 export function ReportsAnalyticsScreen({
   actor,
-  previewMode = false,
 }: ReportsAnalyticsScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isWide = width >= 960;
@@ -140,12 +137,6 @@ export function ReportsAnalyticsScreen({
       }
       setErrorText(null);
 
-      if (previewMode) {
-        setReport(buildSampleAnalytics(activeFilters));
-        setLoading(false);
-        return;
-      }
-
       try {
         const data = await getAnalyticsDashboard(activeFilters, actor);
         setReport(data);
@@ -158,7 +149,7 @@ export function ReportsAnalyticsScreen({
         setLoading(false);
       }
     },
-    [activeFilters, actor, isAuthorized, previewMode],
+    [activeFilters, actor, isAuthorized],
   );
 
   useEffect(() => {
@@ -169,43 +160,11 @@ export function ReportsAnalyticsScreen({
     void loadAnalytics(true);
   }, [loadAnalytics]);
 
-  const liveState = useLiveStatusSync(syncFromServer, previewMode || !isAuthorized);
+  const liveState = useLiveStatusSync(syncFromServer, !isAuthorized);
 
   const handleExport = async (format: 'csv' | 'pdf'): Promise<void> => {
     setExporting(format);
     setFeedback(null);
-
-    if (previewMode) {
-      if (!report) {
-        setFeedback({
-          kind: 'error',
-          message: 'No matching records found for the selected criteria.',
-        });
-        setExporting(null);
-        return;
-      }
-      const csvText = buildSampleCsv(exportType, report);
-      if (!csvText) {
-        setFeedback({
-          kind: 'error',
-          message: 'No matching records found for the selected criteria.',
-        });
-        setExporting(null);
-        return;
-      }
-      if (format === 'csv') {
-        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
-        saveBlobFile(blob, `dmeas-${exportType}-sample.csv`);
-        setFeedback({ kind: 'success', message: `CSV export downloaded (${exportType}).` });
-      } else {
-        setFeedback({
-          kind: 'success',
-          message: 'Switch to Live API mode to download the server-generated PDF report.',
-        });
-      }
-      setExporting(null);
-      return;
-    }
 
     try {
       const { blob, filename } = await downloadReportExport(format, exportType, activeFilters, actor);
@@ -482,7 +441,7 @@ export function ReportsAnalyticsScreen({
 
         {loading ? (
           <View className="items-center gap-2 rounded-xl border border-slate-200 bg-white py-10">
-            <ActivityIndicator accessibilityLabel="Loading analytics" color="#0A2540" />
+            <ActivityIndicator accessibilityLabel="Loading analytics" color="#0c2742" />
             <Text className="text-sm text-slate-500">Loading analytical report...</Text>
           </View>
         ) : errorText ? (

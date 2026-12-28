@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,8 +15,6 @@ import { IncidentCard } from '../../components/status/IncidentCard';
 import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
 import { SplitWorkspace, WIDE_BREAKPOINT } from '../../components/status/SplitWorkspace';
 import { StatusTimeline } from '../../components/status/StatusTimeline';
-import { extractSampleIncidentList } from '../../constants/sampleStatusData';
-import { useSampleStatus } from '../../context/SampleStatusContext';
 import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import {
   getDisasterStatusById,
@@ -38,32 +36,41 @@ import {
 } from '../../utils/statusFormatters';
 import type { RoleStatusScreenProps } from './AdminStatusDashboardScreen';
 
-type CivilianTab = 'disasters' | 'incidents';
+type CivilianTab = 'disasters' | 'incidents' | 'myReports';
 
-function hideInternalFields(detail: IncidentProgressDetail): IncidentProgressDetail {
-  return {
-    ...detail,
-    allocations: detail.allocations.map((alloc) => ({
-      ...alloc,
-      allocatedToUserId: null,
-      responderName: 'Assigned Response Team',
-    })),
-    history: detail.history.map((entry) => ({
-      ...entry,
-      changedByUserId: null,
-      changedByName: entry.statusScope,
-    })),
-    teamHistory: [],
-  };
+const CLOSED_OR_REJECTED_STATUSES = new Set([
+  'closed',
+  'resolved',
+  'completed',
+  'cancelled',
+  'rejected',
+]);
+
+const HIDDEN_PUBLIC_INCIDENT_STATUSES = new Set([
+  'reported',
+  'incident recorded',
+  'pending',
+  'rejected',
+  'cancelled',
+  'closed',
+]);
+
+function isPublicActiveDisaster(disaster: DisasterStatusOverview): boolean {
+  if (disaster.eligibleForClosure) {
+    return false;
+  }
+  return !CLOSED_OR_REJECTED_STATUSES.has(disaster.displayStatus.trim().toLowerCase());
+}
+
+function isPublicVerifiedIncident(incident: IncidentListItem): boolean {
+  return !HIDDEN_PUBLIC_INCIDENT_STATUSES.has(incident.currentStatus.trim().toLowerCase());
 }
 
 export function CivilianIncidentProgressScreen({
   actor,
-  previewMode = false,
 }: RoleStatusScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE_BREAKPOINT;
-  const { sampleState } = useSampleStatus();
 
   const [activeTab, setActiveTab] = useState<CivilianTab>('disasters');
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,6 +85,11 @@ export function CivilianIncidentProgressScreen({
   const [incidents, setIncidents] = useState<IncidentListItem[]>([]);
   const [incidentsLoading, setIncidentsLoading] = useState(false);
   const [incidentsError, setIncidentsError] = useState<string | null>(null);
+
+  const [myReports, setMyReports] = useState<IncidentListItem[]>([]);
+  const [myReportsLoading, setMyReportsLoading] = useState(false);
+  const [myReportsError, setMyReportsError] = useState<string | null>(null);
+
   const [selectedIncident, setSelectedIncident] = useState<IncidentProgressDetail | null>(null);
   const [incidentLoading, setIncidentLoading] = useState(false);
 
@@ -88,29 +100,12 @@ export function CivilianIncidentProgressScreen({
       }
       setDisastersError(null);
 
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        setDisasters(
-          Object.values(sampleState.disasters).filter((item) => {
-            const textMatch =
-              q.length === 0 ||
-              `${item.disasterName} ${item.disasterType} ${item.displayStatus}`
-                .toLowerCase()
-                .includes(q);
-            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-            return textMatch && sevMatch;
-          }),
-        );
-        setDisastersLoading(false);
-        return;
-      }
-
       try {
         const res = await getDisasterStatuses({
           search: searchQuery.trim() || undefined,
           severity: severityFilter === 'All' ? undefined : severityFilter,
         });
-        setDisasters(res.items);
+        setDisasters(res.items.filter(isPublicActiveDisaster));
       } catch (err) {
         if (!silent) {
           setDisasters([]);
@@ -120,7 +115,7 @@ export function CivilianIncidentProgressScreen({
         setDisastersLoading(false);
       }
     },
-    [previewMode, sampleState.disasters, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
   );
 
   const loadIncidents = useCallback(
@@ -130,27 +125,12 @@ export function CivilianIncidentProgressScreen({
       }
       setIncidentsError(null);
 
-      if (previewMode) {
-        const q = searchQuery.trim().toLowerCase();
-        setIncidents(
-          extractSampleIncidentList(sampleState).filter((item) => {
-            const textMatch =
-              q.length === 0 ||
-              `${item.name} ${item.disasterType} ${item.currentStatus}`.toLowerCase().includes(q);
-            const sevMatch = severityFilter === 'All' || item.severityLevel === severityFilter;
-            return textMatch && sevMatch;
-          }),
-        );
-        setIncidentsLoading(false);
-        return;
-      }
-
       try {
         const res = await getIncidents({
           search: searchQuery.trim() || undefined,
           severity: severityFilter === 'All' ? undefined : severityFilter,
         });
-        setIncidents(res.items);
+        setIncidents(res.items.filter(isPublicVerifiedIncident));
       } catch (err) {
         if (!silent) {
           setIncidents([]);
@@ -160,7 +140,33 @@ export function CivilianIncidentProgressScreen({
         setIncidentsLoading(false);
       }
     },
-    [previewMode, sampleState, searchQuery, severityFilter],
+    [searchQuery, severityFilter],
+  );
+
+  const loadMyReports = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!silent) {
+        setMyReportsLoading(true);
+      }
+      setMyReportsError(null);
+
+      try {
+        const res = await getIncidents({
+          recordedBy: actor.userId,
+          search: searchQuery.trim() || undefined,
+          severity: severityFilter === 'All' ? undefined : severityFilter,
+        });
+        setMyReports(res.items);
+      } catch (err) {
+        if (!silent) {
+          setMyReports([]);
+          setMyReportsError(getErrorMessage(err, 'Unable to load your submitted reports.'));
+        }
+      } finally {
+        setMyReportsLoading(false);
+      }
+    },
+    [actor.userId, searchQuery, severityFilter],
   );
 
   useEffect(() => {
@@ -170,13 +176,17 @@ export function CivilianIncidentProgressScreen({
   useEffect(() => {
     if (activeTab === 'incidents') {
       void loadIncidents();
+    } else if (activeTab === 'myReports') {
+      void loadMyReports();
     }
-  }, [activeTab, loadIncidents]);
+  }, [activeTab, loadIncidents, loadMyReports]);
 
   const syncFromServer = useCallback((): void => {
     void loadDisasters(true);
     if (activeTab === 'incidents') {
       void loadIncidents(true);
+    } else if (activeTab === 'myReports') {
+      void loadMyReports(true);
     }
     if (selectedDisaster) {
       void getDisasterStatusById(selectedDisaster.disasterId)
@@ -188,18 +198,20 @@ export function CivilianIncidentProgressScreen({
         .then((detail) => setSelectedIncident(detail))
         .catch(() => undefined);
     }
-  }, [activeTab, actor, loadDisasters, loadIncidents, selectedDisaster, selectedIncident]);
+  }, [
+    activeTab,
+    actor,
+    loadDisasters,
+    loadIncidents,
+    loadMyReports,
+    selectedDisaster,
+    selectedIncident,
+  ]);
 
-  const liveState = useLiveStatusSync(syncFromServer, previewMode);
+  const liveState = useLiveStatusSync(syncFromServer, false);
 
   const openDisaster = async (disasterId: number): Promise<void> => {
     setDetailLoading(true);
-
-    if (previewMode) {
-      setSelectedDisaster(sampleState.disasters[disasterId] ?? null);
-      setDetailLoading(false);
-      return;
-    }
 
     try {
       const detail = await getDisasterStatusById(disasterId);
@@ -213,13 +225,6 @@ export function CivilianIncidentProgressScreen({
 
   const openIncident = async (incidentId: number): Promise<void> => {
     setIncidentLoading(true);
-
-    if (previewMode) {
-      const found = sampleState.incidents[incidentId];
-      setSelectedIncident(found ? hideInternalFields(found) : null);
-      setIncidentLoading(false);
-      return;
-    }
 
     try {
       const detail = await getIncidentProgress(incidentId, actor);
@@ -301,7 +306,7 @@ export function CivilianIncidentProgressScreen({
     />
   ) : selectedIncident ? (
     <DetailInspector
-      eyebrow="Public Incident Progress"
+      eyebrow={activeTab === 'myReports' ? 'My Report Status' : 'Public Incident Progress'}
       onClose={() => setSelectedIncident(null)}
       statusLabel={selectedIncident.currentStatus}
       statusTone={getStatusBadgeTone(selectedIncident.currentStatus)}
@@ -347,8 +352,12 @@ export function CivilianIncidentProgressScreen({
     </DetailInspector>
   ) : (
     <InspectorEmptyState
-      description="Select an incident on the left to view live response status and progress updates."
-      title="Select an Incident"
+      description={
+        activeTab === 'myReports'
+          ? 'Select one of your submitted reports on the left to track verification and response progress.'
+          : 'Select an incident on the left to view live response status and progress updates.'
+      }
+      title={activeTab === 'myReports' ? 'Select a Report' : 'Select an Incident'}
     />
   );
 
@@ -369,7 +378,8 @@ export function CivilianIncidentProgressScreen({
                 Emergency Status & Incident Progress
               </Text>
               <Text className="mt-1 text-xs text-slate-500">
-                Public view of verified disasters and real-time response progress
+                Public view of verified disasters, active incident progress, and your submitted
+                reports
               </Text>
             </View>
             <LiveStatusBadge state={liveState} />
@@ -381,6 +391,7 @@ export function CivilianIncidentProgressScreen({
             [
               { id: 'disasters', label: 'Active Disasters' },
               { id: 'incidents', label: 'Incident Progress' },
+              { id: 'myReports', label: 'My Reports' },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.id;
@@ -392,7 +403,12 @@ export function CivilianIncidentProgressScreen({
                   active ? 'border-cobalt bg-cobalt' : 'border-slate-300 bg-white'
                 }`}
                 key={tab.id}
-                onPress={() => setActiveTab(tab.id)}
+                onPress={() => {
+                  if (tab.id !== activeTab) {
+                    setActiveTab(tab.id);
+                    setSelectedIncident(null);
+                  }
+                }}
               >
                 <Text
                   className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-700'}`}
@@ -461,7 +477,7 @@ export function CivilianIncidentProgressScreen({
                 <FilterBar
                   onChangeSearch={setSearchQuery}
                   onChangeSeverity={setSeverityFilter}
-                  placeholder="Search incident updates..."
+                  placeholder="Search verified incident updates..."
                   searchQuery={searchQuery}
                   severityFilter={severityFilter}
                 />
@@ -477,12 +493,64 @@ export function CivilianIncidentProgressScreen({
                   </View>
                 ) : incidents.length === 0 ? (
                   <View className="rounded-xl border border-slate-200 bg-white p-5">
-                    <Text className="text-base font-bold text-cobalt">
-                      No incident updates available.
+                    <Text className="mb-1 text-base font-bold text-cobalt">
+                      No verified incident updates available.
+                    </Text>
+                    <Text className="text-sm text-slate-500">
+                      Verified public incident updates appear here. Check My Reports to track your
+                      own submissions.
                     </Text>
                   </View>
                 ) : (
                   incidents.map((incident) => (
+                    <IncidentCard
+                      incident={incident}
+                      key={incident.incidentId}
+                      onPress={() => void openIncident(incident.incidentId)}
+                      selected={selectedIncident?.incidentId === incident.incidentId}
+                    />
+                  ))
+                )}
+              </>
+            }
+          />
+        ) : null}
+
+        {activeTab === 'myReports' ? (
+          <SplitWorkspace
+            detail={incidentDetailPanel}
+            hasActiveDetail={Boolean(incidentLoading || selectedIncident)}
+            master={
+              <>
+                <FilterBar
+                  onChangeSearch={setSearchQuery}
+                  onChangeSeverity={setSeverityFilter}
+                  placeholder="Search your submitted reports..."
+                  searchQuery={searchQuery}
+                  severityFilter={severityFilter}
+                />
+                {myReportsLoading ? (
+                  <View className="items-center py-7">
+                    <ActivityIndicator accessibilityLabel="Loading your submitted reports" />
+                  </View>
+                ) : myReportsError ? (
+                  <View className="rounded-xl border border-red-300 bg-red-50 p-3.5">
+                    <Text accessibilityRole="alert" className="text-sm font-semibold text-red-700">
+                      {myReportsError}
+                    </Text>
+                  </View>
+                ) : myReports.length === 0 ? (
+                  <View className="rounded-xl border border-slate-200 bg-white p-5">
+                    <Text className="mb-1 text-base font-bold text-cobalt">
+                      No reports submitted yet.
+                    </Text>
+                    <Text className="text-sm text-slate-500">
+                      Incident reports you submit will appear here so you can track verification and
+                      response progress.
+                    </Text>
+                  </View>
+                ) : (
+                  myReports.map((incident) => (
                     <IncidentCard
                       incident={incident}
                       key={incident.incidentId}

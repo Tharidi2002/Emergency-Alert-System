@@ -12,7 +12,7 @@ export function MetricBarRow({
   label,
   valueText,
   percent,
-  barColor = '#0A2540',
+  barColor = '#0c2742',
   subText,
 }: MetricBarRowProps): React.JSX.Element {
   const safePercent = Math.max(4, Math.min(100, percent));

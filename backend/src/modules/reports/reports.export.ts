@@ -227,9 +227,10 @@ export function buildPdfBuffer(
 
   const startFirstPage = (): void => {
     commands = [];
-    drawRect(0, pageHeight - 76, pageWidth, 76, [0.04, 0.15, 0.25]);
+    drawRect(0, pageHeight - 76, pageWidth, 76, [0.047, 0.153, 0.259]);
+    drawRect(0, pageHeight - 80, pageWidth, 4, [0.992, 0.435, 0.012]);
     drawText(marginX, pageHeight - 34, 'DMEAS - Disaster Management & Emergency Alert System', 13, true, [1, 1, 1]);
-    drawText(marginX, pageHeight - 54, dataset.title, 10, false, [0.85, 0.91, 0.96]);
+    drawText(marginX, pageHeight - 54, dataset.title, 10, false, [0.027, 0.808, 0.996]);
 
     y = pageHeight - 100;
     drawText(marginX, y, `Generated: ${formatDateShort(data.generatedAt)} UTC`, 8.5, false, [0.35, 0.42, 0.5]);
@@ -244,12 +245,12 @@ export function buildPdfBuffer(
       `Resolved: ${data.summary.resolvedIncidents}   |   ` +
       `Avg Dispatch: ${formatNumber(data.summary.avgDispatchMinutes, 'm')}   |   ` +
       `Avg Resolve: ${formatNumber(data.summary.avgResolutionMinutes, 'm')}`;
-    drawText(marginX + 10, y - 20, summaryText, 8.5, true, [0.04, 0.15, 0.25]);
+    drawText(marginX + 10, y - 20, summaryText, 8.5, true, [0.047, 0.153, 0.259]);
     y -= 50;
   };
 
   const drawTableHeader = (): void => {
-    drawRect(marginX, y - 20, contentWidth, 20, [0.04, 0.15, 0.25]);
+    drawRect(marginX, y - 20, contentWidth, 20, [0.047, 0.153, 0.259]);
     for (let i = 0; i < colCount; i += 1) {
       drawText(
         marginX + i * colWidth + 4,
@@ -267,7 +268,7 @@ export function buildPdfBuffer(
     pages.push(commands);
     commands = [];
     y = pageHeight - 48;
-    drawText(marginX, y, `${dataset.title} (continued)`, 10, true, [0.04, 0.15, 0.25]);
+    drawText(marginX, y, `${dataset.title} (continued)`, 10, true, [0.047, 0.153, 0.259]);
     y -= 18;
     drawTableHeader();
   };

@@ -116,6 +116,7 @@ export async function updateDisasterStatus(
 export async function getIncidents(filters?: {
   search?: string;
   severity?: string;
+  recordedBy?: number;
 }): Promise<IncidentListResponse> {
   const response = await apiClient.get<IncidentListResponse>('/status/incidents', {
     params: filters,

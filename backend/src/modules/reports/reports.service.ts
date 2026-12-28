@@ -1,5 +1,6 @@
 import type mysql from 'mysql2/promise';
 import { executeReadQuery, type SqlParam } from '../../config/db';
+import { deriveDisasterStatus } from '../status/status.service';
 import type {
   AnalyticsDashboardResponse,
   CategoryBreakdownItem,
@@ -26,6 +27,7 @@ interface DisasterReportRow extends mysql.RowDataPacket {
   Latitude: number | null;
   RegionNames: string | null;
   LinkedIncidentCount: number;
+  LinkedIncidentStatuses?: string | null;
 }
 
 interface IncidentReportRow extends mysql.RowDataPacket {
@@ -172,7 +174,14 @@ async function fetchRawData(filters: ReportFilters): Promise<{
            FROM disaster_incidents di
            INNER JOIN incidents i ON di.IN_ID = i.IN_ID
            WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0
-         ) AS LinkedIncidentCount
+         ) AS LinkedIncidentCount,
+         (
+           SELECT GROUP_CONCAT(ist.StatusName SEPARATOR '||')
+           FROM disaster_incidents di
+           INNER JOIN incidents i ON di.IN_ID = i.IN_ID
+           INNER JOIN status_types ist ON i.StatusID = ist.ST_ID
+           WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0
+         ) AS LinkedIncidentStatuses
        FROM disasters d
        INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
        INNER JOIN severity_levels sl ON d.SL_ID = sl.SL_ID
@@ -268,18 +277,28 @@ function buildIncidentRecords(rows: IncidentReportRow[]): IncidentResponseRecord
 }
 
 function buildDisasterRecords(rows: DisasterReportRow[]): DisasterHistoryRecord[] {
-  return rows.map((row) => ({
-    disasterId: Number(row.DI_ID),
-    disasterName: row.DisasterName,
-    category: row.TypeName,
-    severity: row.Level_Name,
-    severityColor: row.Color,
-    status: row.StatusName,
-    regionName: parseRegions(row.RegionNames).join(', '),
-    linkedIncidentCount: Number(row.LinkedIncidentCount ?? 0),
-    createdAt: toIsoString(row.EventCreatedAt) ?? String(row.EventCreatedAt),
-    coordinates: toCoords(row.Longitude, row.Latitude),
-  }));
+  return rows.map((row) => {
+    const directStatus = row.StatusName === 'Unassigned' ? null : row.StatusName;
+    const linkedStatuses = row.LinkedIncidentStatuses
+      ? row.LinkedIncidentStatuses.split('||')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      : [];
+    const derived = deriveDisasterStatus(directStatus, linkedStatuses);
+
+    return {
+      disasterId: Number(row.DI_ID),
+      disasterName: row.DisasterName,
+      category: row.TypeName,
+      severity: row.Level_Name,
+      severityColor: row.Color,
+      status: derived.displayStatus,
+      regionName: parseRegions(row.RegionNames).join(', '),
+      linkedIncidentCount: Number(row.LinkedIncidentCount ?? 0),
+      createdAt: toIsoString(row.EventCreatedAt) ?? String(row.EventCreatedAt),
+      coordinates: toCoords(row.Longitude, row.Latitude),
+    };
+  });
 }
 
 function buildCategoryBreakdown(
@@ -375,20 +394,40 @@ function buildSeverityBreakdown(
   }
 
   const totalCombined = disasterRows.length + incidentRows.length;
-
-  return Array.from(map.entries())
+  const sorted = Array.from(map.entries())
     .map(([severity, data]) => ({
       severity,
       levelNo: data.levelNo,
       color: data.color,
       disasterCount: data.disasterCount,
       incidentCount: data.incidentCount,
-      sharePercent:
+      exact:
         totalCombined > 0
-          ? Math.round(((data.disasterCount + data.incidentCount) / totalCombined) * 100)
+          ? ((data.disasterCount + data.incidentCount) / totalCombined) * 100
           : 0,
     }))
     .sort((a, b) => b.levelNo - a.levelNo);
+
+  const shares = sorted.map((item) => Math.floor(item.exact));
+  if (totalCombined > 0 && sorted.length > 0) {
+    let remaining = 100 - shares.reduce((sum, val) => sum + val, 0);
+    const remainderOrder = sorted
+      .map((item, idx) => ({ idx, rem: item.exact - shares[idx], levelNo: item.levelNo }))
+      .sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : b.levelNo - a.levelNo));
+    for (let i = 0; i < remainderOrder.length && remaining > 0; i += 1) {
+      shares[remainderOrder[i].idx] += 1;
+      remaining -= 1;
+    }
+  }
+
+  return sorted.map((item, idx) => ({
+    severity: item.severity,
+    levelNo: item.levelNo,
+    color: item.color,
+    disasterCount: item.disasterCount,
+    incidentCount: item.incidentCount,
+    sharePercent: shares[idx] ?? 0,
+  }));
 }
 
 function buildTrends(

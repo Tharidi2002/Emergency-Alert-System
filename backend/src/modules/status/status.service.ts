@@ -82,6 +82,7 @@ interface IncidentListRow extends mysql.RowDataPacket {
   CurrentStatusName: string;
   DI_ID: number | null;
   DisasterName: string | null;
+  ParentDisasterStatusName?: string | null;
   Longitude: number | null;
   Latitude: number | null;
 }
@@ -177,6 +178,7 @@ interface TeamAllocationLookupRow extends mysql.RowDataPacket {
   CurrentStatusID: number;
   CurrentStatusName: string;
   OfficerAuthorityTypeId: number | null;
+  IncidentStatusName?: string | null;
 }
 
 interface ParentDisasterLookupRow extends mysql.RowDataPacket {
@@ -189,6 +191,7 @@ interface StatusNameRow extends mysql.RowDataPacket {
 }
 
 const CLOSED_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled', 'rejected']);
+const DISASTER_CLOSURE_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled']);
 
 const STATUS_PRIORITY_ORDER = [
   'critical',
@@ -232,6 +235,10 @@ export function isClosedStatusName(statusName: string): boolean {
   return CLOSED_STATUS_NAMES.has(statusName.trim().toLowerCase());
 }
 
+export function isDisasterClosureStatusName(statusName: string): boolean {
+  return DISASTER_CLOSURE_STATUS_NAMES.has(statusName.trim().toLowerCase());
+}
+
 // Derives disaster status from linked incidents, or falls back to direct status
 export function deriveDisasterStatus(
   directStatusName: string | null,
@@ -253,6 +260,13 @@ export function deriveDisasterStatus(
   const activeStatuses = normalized.filter((item) => !CLOSED_STATUS_NAMES.has(item.key));
 
   if (activeStatuses.length === 0) {
+    if (directStatusName && isDisasterClosureStatusName(directStatusName)) {
+      return {
+        displayStatus: directStatusName,
+        source: 'direct',
+        eligibleForClosure: false,
+      };
+    }
     return {
       displayStatus: 'Eligible for Closure',
       source: 'derived',
@@ -671,7 +685,7 @@ export async function updateDisasterStatus(
           'Disaster status is derived from active associated incidents and cannot be overridden directly until all incidents are closed.',
         );
       }
-      if (!isClosedStatusName(targetStatus.name)) {
+      if (!isDisasterClosureStatusName(targetStatus.name)) {
         throw new HttpError(
           409,
           'All associated incidents are closed. Only a closure status (e.g. Closed or Resolved) can be applied.',
@@ -712,6 +726,10 @@ export async function listIncidents(
   if (filters.disasterId !== undefined) {
     conditions.push('di.DI_ID = ?');
     params.push(filters.disasterId);
+  }
+  if (filters.recordedBy !== undefined) {
+    conditions.push('i.RecordedBy = ?');
+    params.push(filters.recordedBy);
   }
 
   const rows = await executeReadQuery<IncidentListRow[]>(
@@ -973,6 +991,7 @@ export async function updateIncidentOperationalStatus(
          st.StatusName AS CurrentStatusName,
          di.DI_ID,
          d.DisasterName,
+         dst.StatusName AS ParentDisasterStatusName,
          ST_X(i.Location) AS Longitude,
          ST_Y(i.Location) AS Latitude
        FROM incidents i
@@ -981,6 +1000,7 @@ export async function updateIncidentOperationalStatus(
        INNER JOIN status_types st ON i.StatusID = st.ST_ID
        LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
        LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
+       LEFT JOIN status_types dst ON d.StatusID = dst.ST_ID
        WHERE i.IN_ID = ? AND i.IsDeleted = 0`,
       [incidentId],
     );
@@ -988,10 +1008,32 @@ export async function updateIncidentOperationalStatus(
     if (!incident) {
       throw new HttpError(404, `Incident ${incidentId} not found.`);
     }
+    if (
+      actor.role === 'Emergency_Team' &&
+      incident.ParentDisasterStatusName &&
+      isDisasterClosureStatusName(incident.ParentDisasterStatusName)
+    ) {
+      throw new HttpError(
+        409,
+        `Parent disaster is already ${incident.ParentDisasterStatusName}. Operational status can no longer be updated by responders.`,
+      );
+    }
 
     const allowedScopes: ReadonlyArray<StatusScope> =
       actor.role === 'Emergency_Team' ? ['Team'] : ['Team', 'Authorities', 'Administrator'];
+    if (actor.role === 'Emergency_Team' && isClosedStatusName(incident.CurrentStatusName)) {
+      throw new HttpError(
+        409,
+        `Incident is already ${incident.CurrentStatusName}. Operational status updates are locked.`,
+      );
+    }
     const targetStatus = await resolveActiveStatusType(tx, input.statusId, allowedScopes);
+    if (Number(incident.StatusID) === targetStatus.id) {
+      throw new HttpError(
+        409,
+        `Incident #${incidentId} already has status "${targetStatus.name}".`,
+      );
+    }
 
     let matchedTeamAllocationId: number | null = null;
     if (actor.role === 'Emergency_Team') {
@@ -1318,9 +1360,12 @@ export async function updateTeamAllocationStatus(
          ta.AllocatedTo,
          ta.CurrentStatusID,
          st.StatusName AS CurrentStatusName,
-         officer_ui.AuthorityTypeID AS OfficerAuthorityTypeId
+         officer_ui.AuthorityTypeID AS OfficerAuthorityTypeId,
+         inc_st.StatusName AS IncidentStatusName
        FROM team_allocation ta
        INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
+       INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
+       INNER JOIN status_types inc_st ON i.StatusID = inc_st.ST_ID
        INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
        LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
        WHERE ta.TA_ID = ?`,
@@ -1329,6 +1374,15 @@ export async function updateTeamAllocationStatus(
     const teamAllocation = rows[0];
     if (!teamAllocation) {
       throw new HttpError(404, `Team allocation ${teamAllocationId} not found.`);
+    }
+    if (
+      teamAllocation.IncidentStatusName &&
+      isClosedStatusName(teamAllocation.IncidentStatusName)
+    ) {
+      throw new HttpError(
+        409,
+        `Incident is already ${teamAllocation.IncidentStatusName}. Team dispatch status can no longer be changed.`,
+      );
     }
 
     if (actor.role === 'Emergency_Team' && Number(teamAllocation.AllocatedTo) !== actor.userId) {

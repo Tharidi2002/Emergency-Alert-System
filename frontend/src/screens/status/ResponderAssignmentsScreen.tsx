@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,11 +13,6 @@ import { DetailInspector, InspectorEmptyState } from '../../components/status/De
 import { LiveStatusBadge } from '../../components/status/LiveStatusBadge';
 import { SplitWorkspace, WIDE_BREAKPOINT } from '../../components/status/SplitWorkspace';
 import { StatusTimeline, TeamNotesTimeline } from '../../components/status/StatusTimeline';
-import {
-  computeSampleDerivedStatus,
-  extractSampleResponderAssignments,
-} from '../../constants/sampleStatusData';
-import { useSampleStatus } from '../../context/SampleStatusContext';
 import { useLiveStatusSync } from '../../hooks/useLiveStatusSync';
 import {
   getIncidentProgress,
@@ -37,13 +32,32 @@ import {
 } from '../../utils/statusFormatters';
 import type { RoleStatusScreenProps } from './AdminStatusDashboardScreen';
 
+const CLOSED_INCIDENT_STATUSES = new Set([
+  'resolved',
+  'closed',
+  'completed',
+  'cancelled',
+  'rejected',
+]);
+
+const INACTIVE_DEPLOYMENT_STATUSES = new Set(['released', 'cancelled']);
+
+function isIncidentClosed(item: ResponderAssignmentItem): boolean {
+  return CLOSED_INCIDENT_STATUSES.has(item.incidentStatus.trim().toLowerCase());
+}
+
+function isDeploymentInactive(item: ResponderAssignmentItem): boolean {
+  return (
+    INACTIVE_DEPLOYMENT_STATUSES.has(item.allocationStatus.trim().toLowerCase()) ||
+    INACTIVE_DEPLOYMENT_STATUSES.has(item.currentTeamStatus.trim().toLowerCase())
+  );
+}
+
 export function ResponderAssignmentsScreen({
   actor,
-  previewMode = false,
 }: RoleStatusScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isWide = width >= WIDE_BREAKPOINT;
-  const { sampleState, setSampleState } = useSampleStatus();
 
   const [assignments, setAssignments] = useState<ResponderAssignmentItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,12 +81,6 @@ export function ResponderAssignmentsScreen({
       }
       setErrorText(null);
 
-      if (previewMode) {
-        setAssignments(extractSampleResponderAssignments(sampleState, actor.userId));
-        setLoading(false);
-        return;
-      }
-
       try {
         const res = await getResponderAssignments(actor.userId, actor);
         setAssignments(res.items);
@@ -85,22 +93,17 @@ export function ResponderAssignmentsScreen({
         setLoading(false);
       }
     },
-    [actor, previewMode, sampleState],
+    [actor],
   );
 
   const loadTeamStatuses = useCallback(async (): Promise<void> => {
-    if (previewMode) {
-      setStatusTypes(sampleState.statusTypes);
-      return;
-    }
-
     try {
       const res = await getStatusTypes('Team');
       setStatusTypes(res.items);
     } catch {
       setStatusTypes([]);
     }
-  }, [previewMode, sampleState.statusTypes]);
+  }, []);
 
   useEffect(() => {
     void loadAssignments();
@@ -117,7 +120,7 @@ export function ResponderAssignmentsScreen({
     }
   }, [actor, loadAssignments, loadTeamStatuses, selectedIncident]);
 
-  const liveState = useLiveStatusSync(syncFromServer, previewMode);
+  const liveState = useLiveStatusSync(syncFromServer, false);
 
   const teamStatuses = useMemo(
     () => statusTypes.filter((st) => st.isActive && st.scope === 'Team'),
@@ -127,12 +130,6 @@ export function ResponderAssignmentsScreen({
   const openTimeline = async (incidentId: number): Promise<void> => {
     setTimelineLoading(true);
     setFeedback(null);
-
-    if (previewMode) {
-      setSelectedIncident(sampleState.incidents[incidentId] ?? null);
-      setTimelineLoading(false);
-      return;
-    }
 
     try {
       const detail = await getIncidentProgress(incidentId, actor);
@@ -147,120 +144,19 @@ export function ResponderAssignmentsScreen({
     }
   };
 
-  const saveOperationalStatus = async (incidentId: number): Promise<void> => {
+  const saveOperationalStatus = async (
+    incidentId: number,
+    currentStatusId: number | null,
+  ): Promise<void> => {
     const statusId = pickedStatus[incidentId];
-    if (!statusId) {
-      setFeedback({ kind: 'error', message: 'Select a new operational status first.' });
+    if (!statusId || statusId === currentStatusId) {
+      setFeedback({ kind: 'error', message: 'Select a different operational status first.' });
       return;
     }
 
     const noteText = notesMap[incidentId]?.trim() || undefined;
     setSaving(true);
     setFeedback(null);
-
-    if (previewMode) {
-      const target = sampleState.statusTypes.find((st) => st.id === statusId);
-      const current = sampleState.incidents[incidentId];
-      if (!target || !current) {
-        setSaving(false);
-        return;
-      }
-
-      const now = new Date().toISOString();
-      const updatedIncident: IncidentProgressDetail = {
-        ...current,
-        currentStatusId: target.id,
-        currentStatus: target.name,
-        allocations: current.allocations.map((alloc) =>
-          alloc.allocatedToUserId === actor.userId
-            ? { ...alloc, currentTeamStatusId: target.id, currentTeamStatus: target.name }
-            : alloc,
-        ),
-        history: [
-          ...current.history,
-          {
-            historyId: Date.now(),
-            statusName: target.name,
-            statusScope: target.scope,
-            previousStatus: current.currentStatus,
-            effectedAt: now,
-            changedByUserId: actor.userId,
-            changedByName: actor.displayName,
-          },
-        ],
-        teamHistory: [
-          ...current.teamHistory,
-          {
-            historyId: Date.now() + 1,
-            teamAllocationId: current.allocations[0]?.teamAllocationId ?? 5,
-            statusName: target.name,
-            previousStatus: current.allocations[0]?.currentTeamStatus ?? null,
-            changedByUserId: actor.userId,
-            changedByName: actor.displayName,
-            changedAt: now,
-            notes: noteText ?? null,
-          },
-        ],
-      };
-
-      let derivedMsg = '';
-      setSampleState((prev) => {
-        const nextDisasters = { ...prev.disasters };
-        if (current.linkedDisaster) {
-          const parent = nextDisasters[current.linkedDisaster.disasterId];
-          if (parent) {
-            const nextChildren = parent.incidents.map((child) =>
-              child.incidentId === incidentId ? { ...child, status: target.name } : child,
-            );
-            const derived = computeSampleDerivedStatus(
-              parent.directStatus,
-              nextChildren.map((child) => child.status),
-            );
-            nextDisasters[parent.disasterId] = {
-              ...parent,
-              incidents: nextChildren,
-              displayStatus: derived.displayStatus,
-              statusSource: derived.statusSource,
-              eligibleForClosure: derived.eligibleForClosure,
-            };
-            derivedMsg = ` | Parent disaster #${parent.disasterId} is now "${derived.displayStatus}"`;
-          }
-        }
-
-        const nextAllocations = prev.allocations.map((alloc) =>
-          alloc.incidentId === incidentId
-            ? {
-                ...alloc,
-                incidentStatus: target.name,
-                teams: alloc.teams.map((t) =>
-                  t.allocatedToUserId === actor.userId
-                    ? { ...t, currentTeamStatusId: target.id, currentTeamStatus: target.name }
-                    : t,
-                ),
-              }
-            : alloc,
-        );
-
-        return {
-          ...prev,
-          disasters: nextDisasters,
-          incidents: { ...prev.incidents, [incidentId]: updatedIncident },
-          allocations: nextAllocations,
-        };
-      });
-
-      if (selectedIncident?.incidentId === incidentId) {
-        setSelectedIncident(updatedIncident);
-      }
-
-      setNotesMap((prev) => ({ ...prev, [incidentId]: '' }));
-      setFeedback({
-        kind: 'success',
-        message: `Incident #${incidentId}: ${current.currentStatus} -> ${target.name}${derivedMsg}`,
-      });
-      setSaving(false);
-      return;
-    }
 
     try {
       const result = await updateIncidentStatus(incidentId, { statusId, notes: noteText }, actor);
@@ -272,6 +168,11 @@ export function ResponderAssignmentsScreen({
         message: `Incident #${incidentId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}${derivedMsg}`,
       });
       setNotesMap((prev) => ({ ...prev, [incidentId]: '' }));
+      setPickedStatus((prev) => {
+        const next = { ...prev };
+        delete next[incidentId];
+        return next;
+      });
       await loadAssignments(true);
       if (selectedIncident?.incidentId === incidentId) {
         const refreshed = await getIncidentProgress(incidentId, actor);
@@ -287,11 +188,10 @@ export function ResponderAssignmentsScreen({
     }
   };
 
-  const completedCount = assignments.filter((item) => {
-    const key = item.incidentStatus.trim().toLowerCase();
-    return key === 'resolved' || key === 'closed' || key === 'completed';
-  }).length;
-  const activeCount = assignments.length - completedCount;
+  const completedCount = assignments.filter((item) => isIncidentClosed(item)).length;
+  const activeCount = assignments.filter(
+    (item) => !isIncidentClosed(item) && !isDeploymentInactive(item),
+  ).length;
 
   const timelinePanel = timelineLoading ? (
     <InspectorEmptyState
@@ -407,9 +307,25 @@ export function ResponderAssignmentsScreen({
               </View>
             ) : (
               assignments.map((item) => {
-                const chosenId = pickedStatus[item.incidentId];
+                const currentStatusMatch = teamStatuses.find(
+                  (st) => st.name.trim().toLowerCase() === item.incidentStatus.trim().toLowerCase(),
+                );
+                const currentStatusId = currentStatusMatch?.id ?? null;
+                const chosenId = pickedStatus[item.incidentId] ?? currentStatusId ?? undefined;
+                const canSave =
+                  !saving && chosenId !== undefined && chosenId !== currentStatusId;
                 const noteValue = notesMap[item.incidentId] ?? '';
                 const isSelected = selectedIncident?.incidentId === item.incidentId;
+                const incidentClosed = isIncidentClosed(item);
+                const deploymentInactive = isDeploymentInactive(item);
+                const isLocked = incidentClosed || deploymentInactive;
+                const lockReason = incidentClosed
+                  ? `This incident is already ${item.incidentStatus}. Operational status updates are locked.`
+                  : `Your team deployment is ${
+                      INACTIVE_DEPLOYMENT_STATUSES.has(item.allocationStatus.trim().toLowerCase())
+                        ? item.allocationStatus
+                        : item.currentTeamStatus
+                    }. Operational status updates are locked.`;
 
                 return (
                   <View
@@ -456,62 +372,89 @@ export function ResponderAssignmentsScreen({
                       <Text className="text-xs font-extrabold text-cobalt">
                         Update Operational Status
                       </Text>
-                      <View className="flex-row flex-wrap gap-2">
-                        {teamStatuses.map((st) => {
-                          const active = chosenId === st.id;
-                          return (
+                      {isLocked ? (
+                        <>
+                          <Text className="text-xs font-semibold text-slate-600">{lockReason}</Text>
+                          <View className="mt-1 flex-row flex-wrap gap-2">
                             <Pressable
                               accessibilityRole="button"
-                              className={`rounded-full border px-3 py-1.5 ${
-                                active ? 'border-cobalt bg-cobalt' : 'border-slate-300 bg-white'
-                              }`}
-                              key={st.id}
-                              onPress={() =>
-                                setPickedStatus((prev) => ({
-                                  ...prev,
-                                  [item.incidentId]: st.id,
-                                }))
-                              }
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                              onPress={() => void openTimeline(item.incidentId)}
                             >
-                              <Text
-                                className={`text-xs font-semibold ${
-                                  active ? 'text-white' : 'text-slate-700'
-                                }`}
-                              >
-                                {st.name}
+                              <Text className="text-xs font-semibold text-cobalt">
+                                View Timeline
                               </Text>
                             </Pressable>
-                          );
-                        })}
-                      </View>
-                      <TextInput
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
-                        onChangeText={(text) =>
-                          setNotesMap((prev) => ({ ...prev, [item.incidentId]: text }))
-                        }
-                        placeholder="Field progress note (optional)..."
-                        placeholderTextColor="#94A3B8"
-                        value={noteValue}
-                      />
-                      <View className="mt-1 flex-row flex-wrap gap-2">
-                        <Pressable
-                          accessibilityRole="button"
-                          className="rounded-lg bg-alertOrange px-3.5 py-2"
-                          disabled={saving}
-                          onPress={() => void saveOperationalStatus(item.incidentId)}
-                        >
-                          <Text className="text-xs font-bold text-white">
-                            {saving ? 'Updating...' : 'Save Operational Status'}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          accessibilityRole="button"
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-2"
-                          onPress={() => void openTimeline(item.incidentId)}
-                        >
-                          <Text className="text-xs font-semibold text-cobalt">View Timeline</Text>
-                        </Pressable>
-                      </View>
+                          </View>
+                        </>
+                      ) : (
+                        <>
+                          <View className="flex-row flex-wrap gap-2">
+                            {teamStatuses.map((st) => {
+                              const active = chosenId === st.id;
+                              return (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  className={`rounded-full border px-3 py-1.5 ${
+                                    active
+                                      ? 'border-cobalt bg-cobalt'
+                                      : 'border-slate-300 bg-white'
+                                  }`}
+                                  key={st.id}
+                                  onPress={() =>
+                                    setPickedStatus((prev) => ({
+                                      ...prev,
+                                      [item.incidentId]: st.id,
+                                    }))
+                                  }
+                                >
+                                  <Text
+                                    className={`text-xs font-semibold ${
+                                      active ? 'text-white' : 'text-slate-700'
+                                    }`}
+                                  >
+                                    {st.name}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                          <TextInput
+                            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+                            onChangeText={(text) =>
+                              setNotesMap((prev) => ({ ...prev, [item.incidentId]: text }))
+                            }
+                            placeholder="Field progress note (optional)..."
+                            placeholderTextColor="#94A3B8"
+                            value={noteValue}
+                          />
+                          <View className="mt-1 flex-row flex-wrap gap-2">
+                            <Pressable
+                              accessibilityRole="button"
+                              className={`rounded-lg bg-alertOrange px-3.5 py-2 ${
+                                canSave ? '' : 'opacity-50'
+                              }`}
+                              disabled={!canSave}
+                              onPress={() =>
+                                void saveOperationalStatus(item.incidentId, currentStatusId)
+                              }
+                            >
+                              <Text className="text-xs font-bold text-white">
+                                {saving ? 'Updating...' : 'Save Operational Status'}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              className="rounded-lg border border-slate-300 bg-white px-3 py-2"
+                              onPress={() => void openTimeline(item.incidentId)}
+                            >
+                              <Text className="text-xs font-semibold text-cobalt">
+                                View Timeline
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </>
+                      )}
                     </View>
                   </View>
                 );

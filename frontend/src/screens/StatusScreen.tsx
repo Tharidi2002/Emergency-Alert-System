@@ -41,7 +41,7 @@ export function StatusScreen(): React.JSX.Element {
         />
         <Text className="mb-3.5 text-xl font-extrabold text-cobalt">DMEAS Service Status</Text>
         {state.kind === 'loading' ? (
-          <ActivityIndicator accessibilityLabel="Loading service status" color="#0A2540" />
+          <ActivityIndicator accessibilityLabel="Loading service status" color="#0c2742" />
         ) : state.kind === 'error' ? (
           <Text accessibilityRole="alert" className="text-base font-bold text-red-700">
             Backend API: unavailable

@@ -8,16 +8,15 @@ import {
 
 export function StatusMonitoringScreen({
   actor,
-  previewMode = false,
 }: RoleStatusScreenProps): React.JSX.Element {
   switch (actor.role) {
     case 'Administrator':
-      return <AdminStatusDashboardScreen actor={actor} previewMode={previewMode} />;
+      return <AdminStatusDashboardScreen actor={actor} />;
     case 'Government_Officer':
-      return <OfficerDispatchMonitorScreen actor={actor} previewMode={previewMode} />;
+      return <OfficerDispatchMonitorScreen actor={actor} />;
     case 'Emergency_Team':
-      return <ResponderAssignmentsScreen actor={actor} previewMode={previewMode} />;
+      return <ResponderAssignmentsScreen actor={actor} />;
     case 'Civilian':
-      return <CivilianIncidentProgressScreen actor={actor} previewMode={previewMode} />;
+      return <CivilianIncidentProgressScreen actor={actor} />;
   }
 }
