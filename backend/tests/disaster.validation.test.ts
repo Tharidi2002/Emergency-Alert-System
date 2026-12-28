@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals';
 import { isValidDescription } from '../src/modules/disaster-reporting/disaster.validation';
 
 describe('Disaster report description', () => {
