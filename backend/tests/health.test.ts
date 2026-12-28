@@ -2,6 +2,7 @@ import request from 'supertest';
 import { app } from '../src/app';
 import { closeDatabase, pingDatabase } from '../src/config/db';
 
+// Keep these API tests independent of the shared MySQL database and safe to run in CI.
 jest.mock('../src/config/db', () => ({
   closeDatabase: jest.fn().mockResolvedValue(undefined),
   pingDatabase: jest.fn(),

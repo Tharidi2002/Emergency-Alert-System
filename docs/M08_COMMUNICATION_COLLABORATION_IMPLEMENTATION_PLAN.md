@@ -807,7 +807,7 @@ Create notifications consistently for M08 events.
 3. Validate the optional `AN_ID`, `DI_ID`, and `IN_ID` references.
 4. Insert notification.
 5. Create audience mappings in the same transaction.
-6. Use `Chat_Message` for chat messages.
+6. Use `Chat_Message` only after the team approves how notifications target the intended chat recipients; current `notifications` rows cannot identify a specific chat room or message.
 7. Use `Announcement` for announcement notifications.
 
 ### Database Work
@@ -1124,7 +1124,292 @@ This live check executes only `SELECT 1 AS ok`.
 - No live database schema/data impact outside approved M08 operations.
 - Tests pass without live DB credentials in CI.
 
-## 9A. Exact M08 Data-Access Matrix
+## 9A. Step-by-Step Stage Execution
+
+This section turns the 15 stage summaries above into the actual implementation sequence. Finish each numbered step and its tests before moving to the next stage. These are implementation instructions; they do not authorize writes to the shared live database.
+
+### Stage 1 - Branch and Contract Baseline: Do This in Order
+
+1. Run `git status --short --branch`; confirm the branch is `tharidi` and note any pre-existing modifications. Do not switch branches, create a branch, or commit.
+2. Read `backend/src/routes/index.ts`, `backend/src/app.ts`, and `frontend/src/services/api.ts` to confirm current route and client conventions.
+3. Use the existing M08 table/column inventory in this document as the contract source. If actual DB metadata disagrees, stop and get confirmation; do not modify the schema.
+4. Create `backend/src/modules/communication/` and the subfolders defined in Section 6. Do not create domain behavior yet.
+5. Add route registration placeholders under the existing API router and confirm their paths do not collide with existing routes.
+6. Define request and response DTO files for room, message, announcement, read receipt, notification, audience, and device.
+7. Define event/audience/platform constants and make their values exactly match the existing table enums.
+8. Record for each planned endpoint whether it is read-only, inserts, or updates a row. Do not include destructive operations.
+9. Keep changes on `tharidi`; do not commit.
+
+**Stage 1 tests and gate**
+
+- Run existing backend tests: `cd backend; npm test`.
+- Run existing frontend type-check: `cd frontend; npx tsc --noEmit`.
+- Check route mount with a focused route test once the route test file exists: `cd backend; npx jest tests/communication/routes.test.ts --runInBand`.
+- Confirm branch remains `tharidi`, no DB query beyond approved read-only inspection was run, and the working diff contains no credentials.
+- Pass only when contracts are reviewed and the existing health/status behavior remains unchanged.
+
+### Stage 2 - Database Repository Foundation: Do This in Order
+
+1. Implement only repository-level database access; controllers and services must not call `pool.query` directly.
+2. Reuse the existing `mysql2/promise` pool exported from `backend/src/config/db.ts`; do not create a second pool.
+3. Implement a transaction helper that acquires a connection, begins a transaction, commits on success, rolls back on failure, and releases the connection in `finally`.
+4. Define typed row models using only the actual database columns; do not invent columns such as `ReadAt` in `notifications` or attachment fields in `disaster_chat`.
+5. Define repository result mapping to public DTOs. Device token must be omitted from public response DTOs.
+6. Define safe repository errors without including SQL values, passwords, tokens, or raw database messages in API responses.
+7. Add query parameter binding tests and transaction lifecycle tests before adding feature SQL.
+8. Do not insert or update any database row in this stage.
+
+**Stage 2 tests and gate**
+
+- Create `backend/tests/communication/database.test.ts`.
+- Test parameterized queries with mocked pool/connection; assert user-provided values are passed as bind parameters, not interpolated into SQL strings.
+- Test transaction sequence: acquire -> begin -> callback -> commit -> release.
+- Test rollback sequence on callback failure and verify the original failure is not replaced by a rollback error.
+- Run `cd backend; npx jest tests/communication/database.test.ts --runInBand`.
+- Run `cd backend; npm run build`.
+- Pass only when no feature write query exists and build/tests pass.
+
+### Stage 3 - Entity and Reference Validation: Do This in Order
+
+1. Add repository lookup methods for `users.U_ID`, `disasters.DI_ID`, and `incidents.IN_ID`.
+2. Add lookup methods for `announcement.AN_ID`, `notifications.NF_ID`, and `disaster_chat_info.DCI_ID` only where the corresponding operation needs them.
+3. Validate numeric path IDs as positive safe integers before issuing SQL.
+4. Resolve the acting user from trusted backend identity context. Do not trust a submitted `SentBy`, `CreatedBy`, `U_ID`, or `UpdatedBy`.
+5. Validate every foreign-key parent before creating a child row. Map missing parent rows to a stable 404 or 400 domain error.
+6. Keep these functions read-only; return no sensitive user fields.
+7. Add one negative test per missing parent, plus valid-reference tests.
+
+**Stage 3 tests and gate**
+
+- Create `backend/tests/communication/references.test.ts`.
+- Mock each parent lookup as found/not found; verify no create repository method is called when a parent is absent.
+- Test `0`, negative, decimal, non-numeric, and unsafe-large IDs.
+- Run `cd backend; npx jest tests/communication/references.test.ts --runInBand`.
+- Pass only when every future M08 write has a documented parent validation path.
+
+### Stage 4 - Disaster Chat Room Lifecycle: Do This in Order
+
+1. Implement `findRoomByDisasterId` using `disaster_chat_info.DI_ID`; select `DCI_ID`, `DI_ID`, `StartedAt`, and `EndedAt`.
+2. Implement `findDisasterById` using only `disasters.DI_ID` for existence validation.
+3. Implement `createRoom` using `DI_ID`; let the database generate `DCI_ID`, set `StartedAt = CURRENT_TIMESTAMP`, and set `EndedAt = NULL`.
+4. Implement `getOrCreateRoom`: validate disaster, select existing room, insert only if absent.
+5. Handle concurrent calls: rely on unique `DI_ID`; if an insert loses a duplicate-key race, re-read and return the already-created room.
+6. Implement explicit room closure with a conditional update on `DCI_ID` and `EndedAt IS NULL`. Do not change the disaster status.
+7. Confirm whether an HTTP read should create a room or whether a separate create-on-first-message workflow is preferred. Document the selected behavior before enabling writes; do not silently create rooms on every GET.
+
+**Stage 4 tests and gate**
+
+- Create `backend/tests/communication/chat-room.test.ts`.
+- Test missing disaster, first room creation, existing room, duplicate-key race, open room, already-closed room, close-once behavior, and history remains readable after closure.
+- Assert room insert includes `DI_ID` and does not provide an invented timestamp or unrelated columns.
+- Run `cd backend; npx jest tests/communication/chat-room.test.ts --runInBand`.
+- Use only mocked DB data. If a persistence test is needed, use a dedicated test/staging DB and an approved test disaster; never shared production.
+
+### Stage 5 - Chat Message Send and History: Do This in Order
+
+1. Implement active-room lookup using `disaster_chat_info.DCI_ID`, `DI_ID`, and `EndedAt`.
+2. Implement sender existence check using `users.U_ID`; obtain sender ID from the trusted request identity.
+3. Normalize message content by trimming whitespace; reject empty content and define one documented maximum character count.
+4. Insert only `DCI_ID`, `SentBy`, and `Message` into `disaster_chat`; allow `DC_ID` auto-generation and `SentAt` default.
+5. Return the inserted row by its generated `DC_ID`; include only message DTO fields.
+6. Implement history query selecting `DC_ID`, `DCI_ID`, `SentBy`, `SentAt`, and `Message`; optionally join `user_info` only for `U_ID`, `F_Name`, `M_Name`, `L_Name`, and `UserType`.
+7. Order deterministically by `SentAt`, then `DC_ID`; implement the agreed cursor/limit scheme and cap the maximum limit.
+8. Reject messages for closed rooms. Do not implement chat attachments, edit/delete, or message read receipts.
+
+**Stage 5 tests and gate**
+
+- Create `backend/tests/communication/chat-message.test.ts`.
+- Test valid insert, trimmed message, whitespace-only rejection, max length boundary, too-long message, missing user, missing room, closed room, chronological tie-break ordering, and cursor pagination.
+- Assert all user-controlled values use SQL bind parameters.
+- Run `cd backend; npx jest tests/communication/chat-message.test.ts --runInBand`.
+- Pass only when one valid message maps to one row and all failures occur before insert.
+
+### Stage 6 - Chat Realtime Delivery: Do This in Order
+
+1. Create the HTTP server explicitly so Express and Socket.io share the same server lifecycle; keep the health route intact.
+2. From `backend/`, install `socket.io` with `npm install socket.io`. From `frontend/`, install `socket.io-client` with `npm install socket.io-client`. Keep the package manifests and lockfiles in sync; do not hand-edit lockfiles.
+3. Keep the HTTP send-message route as the authoritative write path; the client must not bypass validation by emitting a message event directly.
+4. After the message insert commits, emit `chat:new-message` to `disaster:<DI_ID>`. If database write fails, emit nothing.
+5. Implement authenticated room join/leave handlers and validate the disaster/room association before joining.
+6. Implement client reconnect behavior and deduplicate by `DC_ID`.
+7. Add HTTP history polling fallback with a documented interval and cleanup on screen unmount.
+8. Ensure server shutdown closes Socket.io and the existing database pool.
+
+**Stage 6 tests and gate**
+
+- Create `backend/tests/communication/chat-socket.test.ts` and `frontend/tests/socketClient.test.tsx`.
+- Test room isolation, unauthorized join rejection, reconnect/rejoin, successful insert emits once, failed insert emits zero times, duplicate event deduplication, and polling cleanup.
+- Run backend focused Jest test and frontend focused Jest test, then `npm run build` in backend and `npx tsc --noEmit` in frontend.
+- Pass only when HTTP remains functional without a socket connection and no event is sent before transaction success.
+
+### Stage 7 - Emergency Announcements: Do This in Order
+
+1. Implement announcement reads selecting `AN_ID`, `CreatedBy`, `CreatedAt`, `Title`, `Message`, `IsActive`, and `ExpiresAt`.
+2. Implement create DTO validation: title is optional in schema but if supplied max 150; message is required and non-empty; expiration is nullable and, if supplied, must follow the approved future-time rule.
+3. Obtain `CreatedBy` from trusted identity and verify `users.U_ID`.
+4. Insert `CreatedBy`, `Title`, `Message`, `IsActive = 1`, and `ExpiresAt`; allow `AN_ID` and the confirmed `CreatedAt` database default.
+5. Implement active list query where `IsActive = 1` and `ExpiresAt IS NULL OR ExpiresAt > current time`.
+6. Implement explicit deactivation by updating only `IsActive = 0` for the specified `AN_ID`; require authorization and verify affected row count.
+7. Do not physically delete announcements or overwrite their creator/time.
+8. Decide and document whether announcements are global or audience-specific. `announcement` has no direct audience column, but `notifications.AN_ID` can link an announcement notification to `notification_user_types`. Audience-specific listing is possible only if every announcement has a linked notification and the team approves that association as the audience source; otherwise list announcements globally.
+
+**Stage 7 tests and gate**
+
+- Create `backend/tests/communication/announcements.test.ts`.
+- Test valid create, title max boundary, blank title policy, blank message, invalid expiration, active listing, expired/inactive exclusion, not found, unauthorized deactivation, and repeat deactivation.
+- Assert insert/update touches only the documented announcement columns.
+- Run `cd backend; npx jest tests/communication/announcements.test.ts --runInBand`.
+- Pass only when the audience policy is documented; if unresolved, ship only global announcement behavior and label it as such.
+
+### Stage 8 - Announcement Read Receipts: Do This in Order
+
+1. Implement `getAnnouncementById` selecting `AN_ID`, `IsActive`, and `ExpiresAt`.
+2. Obtain reader ID from trusted identity, verify `users.U_ID`, and reject inactive/expired announcements according to the agreed rule.
+3. Query `announcement_reads` by the composite key `AN_ID` + `U_ID`.
+4. If a receipt exists, return it as an idempotent success.
+5. If not, insert `AN_ID` and `U_ID`; let `ReadAt` use its database default.
+6. For unread count, select active/unexpired announcement IDs and exclude IDs with a matching read receipt for the same `U_ID`.
+7. Do not change/delete an existing receipt.
+
+**Stage 8 tests and gate**
+
+- Create `backend/tests/communication/announcement-reads.test.ts`.
+- Test first read, repeated read, two users reading one announcement independently, missing user, missing announcement, inactive/expired announcement, unread count, and duplicate-key race.
+- Run `cd backend; npx jest tests/communication/announcement-reads.test.ts --runInBand`.
+- Pass only when repeated read requests produce exactly one composite-key row.
+
+### Stage 9 - Notification Creation: Do This in Order
+
+1. Define and test the exact `Event` enum list from Section 3.5.
+2. Validate creator from trusted identity against `users.U_ID`.
+3. Validate each provided `AN_ID`, `DI_ID`, and `IN_ID` against its parent table; allow null only when the event contract permits it.
+4. Insert `CreatedBy`, `Message`, `Event`, applicable references, and `CreatedAt = CURRENT_TIMESTAMP` into `notifications`; allow `NF_ID` to auto-generate.
+5. Insert one `notification_user_types` row for each approved audience.
+6. Create the notification and audience records in one transaction.
+7. Return notification DTO and audience list, never a raw row with internal fields not in the contract.
+8. For chat, note the schema limitation: `notifications` has no `DC_ID` or `DCI_ID`, so a `Chat_Message` notification cannot link to one exact message or room. Do not create such notifications until the intended target and navigation behavior are approved.
+
+**Stage 9 tests and gate**
+
+- Create `backend/tests/communication/notification-create.test.ts`.
+- Test every allowed event, unknown event, missing creator, invalid reference, allowed null references, multiple audience inserts, notification insert failure, audience insert failure, and transaction rollback.
+- Explicitly test that chat notification creation is disabled or rejected until its missing message/room association behavior is approved.
+- Run `cd backend; npx jest tests/communication/notification-create.test.ts --runInBand`.
+- Pass only when notification and audience rows are atomic and event-to-reference rules are documented.
+
+### Stage 10 - Notification Audience Filtering: Do This in Order
+
+1. Obtain the current authenticated user's `U_ID` and `UserType` from trusted identity or the existing `user_info` row.
+2. Query `notifications` and join `notification_user_types` by `NF_ID`.
+3. Apply filter `UserType = currentUserType OR UserType = 'All'`.
+4. Prevent duplicates if multiple audience rows match; return one notification per `NF_ID`.
+5. Select only `NF_ID`, `CreatedBy`, `CreatedAt`, `Message`, `Event`, `AN_ID`, `DI_ID`, and `IN_ID`, plus audience value when response requires it.
+6. Add pagination with stable ordering by `CreatedAt` and `NF_ID`.
+7. Do not mark a notification as read; the schema has no per-user notification-read state.
+8. Resolve `Administrator` policy explicitly; do not silently assume it can see every role-targeted notification unless that is approved.
+
+**Stage 10 tests and gate**
+
+- Create `backend/tests/communication/notification-audience.test.ts`.
+- Test each UserType against matching and `All`, non-matching role exclusion, administrator policy, duplicate audience joins, pagination, and missing user identity.
+- Run `cd backend; npx jest tests/communication/notification-audience.test.ts --runInBand`.
+- Pass only when results are identity-filtered and no read state is fabricated.
+
+### Stage 11 - Device Registration: Do This in Order
+
+1. Validate platform exactly as `Android`, `iOS`, or `Web`.
+2. Obtain `U_ID` from trusted identity and validate `users.U_ID`.
+3. Accept the device token only over the authenticated API; never log it or include it in a response.
+4. Query by unique `DeviceToken` to identify an existing registration.
+5. If token does not exist, insert `U_ID`, `DeviceToken`, `Platform`, `IsActive = 1`, `CreatedAt = CURRENT_TIMESTAMP`, and `LastSeenAt = CURRENT_TIMESTAMP`.
+6. If it exists for the same user, update only `IsActive = 1` and `LastSeenAt`.
+7. If it exists for another user, reject unless a reviewed account-transfer policy explicitly authorizes reassignment.
+8. Deactivate using `UD_ID` plus authenticated `U_ID`; update `IsActive = 0`, `LastSeenAt`; do not delete the row.
+9. Return only non-secret device fields.
+
+**Stage 11 tests and gate**
+
+- Create `backend/tests/communication/devices.test.ts`.
+- Test all platform values, invalid platform, empty token, same-user duplicate, cross-user duplicate rejection, deactivate, repeated deactivate, ownership mismatch, hidden token in response, and logger redaction.
+- Run `cd backend; npx jest tests/communication/devices.test.ts --runInBand`.
+- Pass only when unique-token behavior and ownership are enforced.
+
+### Stage 12 - Notification Read/Delivery Gap: Do This in Order
+
+1. Confirm `notifications` has no recipient user ID, read timestamp, or status column.
+2. Confirm `notification_user_types` only stores notification ID and audience enum.
+3. Keep notification list retrieval read-only.
+4. Do not add a read endpoint that writes into unrelated fields.
+5. Do not delete notifications to simulate read state.
+6. Document read-state and delivery-state gaps in API docs and frontend UI.
+7. Keep the UI state as “not tracked” rather than showing a persisted unread/read status.
+
+**Stage 12 tests and gate**
+
+- Create or extend `backend/tests/communication/notification-gap.test.ts`.
+- Assert list operations issue only SELECT queries.
+- Assert no SQL refers to nonexistent notification-read columns/tables.
+- Assert API contract does not claim per-user read status.
+- Run `cd backend; npx jest tests/communication/notification-gap.test.ts --runInBand`.
+- Pass only when no database mutation is used to fake read state.
+
+### Stage 13 - Realtime Notification and Announcement Delivery: Do This in Order
+
+1. Define delivery rooms based on authenticated identity and the approved audience model; do not let clients choose arbitrary `user:<U_ID>` rooms.
+2. After an announcement/notification transaction commits, determine eligible recipients from the same audience filtering policy used by the HTTP list.
+3. Emit `announcement:new` or `notification:new` only to authorized recipients.
+4. Do not emit chat-message notifications until the missing message-to-notification association is resolved in Stage 9.
+5. Add reconnect and polling fallback behavior.
+6. Do not describe Socket.io delivery as durable; database notification records remain the source of truth.
+
+**Stage 13 tests and gate**
+
+- Create `backend/tests/communication/notification-socket.test.ts`.
+- Test matching audience, nonmatching audience receives nothing, `All`, one event per committed notification, no event after rollback, reconnect, and no arbitrary-room join.
+- Run `cd backend; npx jest tests/communication/notification-socket.test.ts --runInBand`.
+- Pass only when authorization and audience filtering are enforced on the server.
+
+### Stage 14 - Frontend Integration: Do This in Order
+
+1. Add frontend DTOs in `frontend/src/types/communication.ts` matching the backend response shapes.
+2. Add `frontend/src/services/communicationApi.ts` using the existing Axios instance/configuration.
+3. Add a Socket.io client service that connects only when the user session is available; clean up listeners on disconnect/unmount.
+4. Implement chat list/composer, announcement list/detail, and notification list screens using existing React Native `StyleSheet` conventions.
+5. Implement loading, empty, API error, offline, retry, and unauthorized states.
+6. Deduplicate chat messages by `dcId`; do not display a persisted notification read state that the DB cannot store.
+7. Ensure device token is sent only to the backend registration route and never shown or logged.
+8. Wire screens only into existing navigation when that navigation is available; do not invent a parallel navigation stack.
+
+**Stage 14 tests and gate**
+
+- Add `frontend/tests/communicationApi.test.tsx`, `frontend/tests/DisasterChatScreen.test.tsx`, `frontend/tests/AnnouncementListScreen.test.tsx`, and `frontend/tests/NotificationListScreen.test.tsx`. Frontend Jest currently matches `*.test.tsx`, so keep these suffixes unless the Jest configuration is deliberately changed and tested.
+- Test successful API response, empty/loading/error states, retry, send validation, socket message append/deduplication, announcement read action, and hidden token behavior.
+- Run each focused Jest test from `frontend/`, then run `npm run lint`, `npx tsc --noEmit`, and `npm test` as separate commands. Check each command's exit result before continuing.
+- Pass only when screens compile and all data comes from the documented API/Socket contract.
+
+### Stage 15 - Authorization Integration and Final Verification: Do This in Order
+
+1. Identify the actual trusted authenticated-user request context and its exact shape.
+2. Replace any local mock identity with that context. Mock identity is allowed only in isolated unit tests.
+3. Protect all M08 writes and user-targeted reads with authentication.
+4. Enforce role checks for announcement creation/deactivation and notification audience administration according to an approved policy.
+5. Enforce ownership for device deactivation and prevent sender impersonation.
+6. Authenticate Socket.io handshakes and validate each room join server-side.
+7. Run focused M08 backend and frontend tests.
+8. Run complete backend lint/build/tests and frontend lint/type-check/tests.
+9. Inspect the final diff for schema changes, destructive SQL, credential values, token logging, and writes to tables outside M08.
+10. Run only the existing read-only live DB health check if explicitly required.
+11. Confirm the branch is still `tharidi`; do not commit.
+
+**Stage 15 tests and gate**
+
+- Add auth tests for `401`, role-forbidden `403`, identity binding, device ownership, and Socket handshake rejection.
+- From `backend/`, run `npm run lint`, `npm run build`, and `npm test` as separate commands. Check each command's exit result.
+- From `frontend/`, run `npm run lint`, `npx tsc --noEmit`, and `npm test` as separate commands. Check each command's exit result.
+- Live check, if approved: `cd backend; npm run test:db-live`; this must remain `SELECT 1 AS ok` only.
+- Pass only if all commands pass, database schema is unchanged, and no unapproved live data write occurred.
+
+## 9B. Exact M08 Data-Access Matrix
 
 This matrix defines the table and column usage for every M08 operation. No M08 query should read or write columns outside this matrix unless a separate table/schema decision is approved.
 
@@ -1239,14 +1524,14 @@ Device rules:
 - API responses must not include `DeviceToken`.
 - Logs must not include `DeviceToken`.
 
-## 9B. Transaction Boundaries
+## 9C. Transaction Boundaries
 
 | Operation | Transaction |
 |---|---|
 | Chat room creation | One insert in `disaster_chat_info` |
 | Chat room close | One update in `disaster_chat_info` |
-| Chat message plus notification | Insert `disaster_chat`, insert `notifications`, insert `notification_user_types` in one transaction |
-| Announcement plus notification | Insert `announcement`, insert `notifications`, insert audience rows in one transaction |
+| Chat message plus notification | Do not create by default: current notification schema cannot associate a notification with one message or chat room. If the team approves a safe association/targeting contract, insert `disaster_chat`, `notifications`, and `notification_user_types` in one transaction. |
+| Announcement plus notification | If announcements are audience-targeted, insert `announcement`, linked `notifications` (`AN_ID`), and audience rows in one transaction. If announcements are global, create the announcement independently and do not invent audience semantics. |
 | Announcement read | Insert `announcement_reads`; duplicate receipt may be ignored inside a unique-key-safe flow |
 | Notification plus audience | Insert `notifications`, insert all audience rows in one transaction |
 | Device registration | Insert or update `user_devices` in one transaction |
@@ -1254,7 +1539,7 @@ Device rules:
 
 A transaction must not include writes owned by disaster reporting, dispatch, status, or user management modules.
 
-## 9C. Detailed Stage Test Matrix
+## 9D. Detailed Stage Test Matrix
 
 Every stage must have unit tests and integration-contract tests. Unit tests use mocked database boundaries. Integration-contract tests use controlled test/staging data only.
 
@@ -1278,7 +1563,7 @@ Every stage must have unit tests and integration-contract tests. Unit tests use 
 
 No test may use live database credentials inside Jest or GitHub Actions. A live database test may only execute `SELECT 1 AS ok`.
 
-## 9D. Stage Evidence and Stop Conditions
+## 9E. Stage Evidence and Stop Conditions
 
 At the end of every stage, record:
 
