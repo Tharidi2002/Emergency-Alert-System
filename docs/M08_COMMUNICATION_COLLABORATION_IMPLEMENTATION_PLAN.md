@@ -1137,7 +1137,7 @@ This section turns the 15 stage summaries above into the actual implementation s
 1. Run `git status --short --branch`; confirm the branch is `tharidi` and note any pre-existing modifications. Do not switch branches, create a branch, or commit.
 2. Read `backend/src/routes/index.ts`, `backend/src/app.ts`, and `frontend/src/services/api.ts` to confirm current route and client conventions.
 3. Use the existing M08 table/column inventory in this document as the contract source. If actual DB metadata disagrees, stop and get confirmation; do not modify the schema.
-4. Create `backend/src/modules/communication/` and the subfolders defined in Section 6. Do not create domain behavior yet.
+4. Create the M08 module in the existing `backend/src/modules/` folder. Keep its initial files together; add subfolders only if later implementation complexity requires them.
 5. Add route registration placeholders under the existing API router and confirm their paths do not collide with existing routes.
 6. Define request and response DTO files for room, message, announcement, read receipt, notification, audience, and device.
 7. Define event/audience/platform constants and make their values exactly match the existing table enums.
@@ -1148,14 +1148,14 @@ This section turns the 15 stage summaries above into the actual implementation s
 
 - Run existing backend tests: `cd backend; npm test`.
 - Run existing frontend type-check: `cd frontend; npx tsc --noEmit`.
-- Check route mount with a focused route test once the route test file exists: `cd backend; npx jest tests/communication/routes.test.ts --runInBand`.
+- Check route mount with the focused route test: `cd backend; npx jest tests/communication.routes.test.ts --runInBand`.
 - Confirm branch remains `tharidi`, no DB query beyond approved read-only inspection was run, and the working diff contains no credentials.
 - Pass only when contracts are reviewed and the existing health/status behavior remains unchanged.
 
 ### Stage 2 - Database Repository Foundation: Do This in Order
 
 1. Implement only repository-level database access; controllers and services must not call `pool.query` directly.
-2. Reuse the existing `mysql2/promise` pool exported from `backend/src/config/db.ts`; do not create a second pool.
+2. Reuse the existing `mysql2/promise` pool through database helpers exported from `backend/src/config/db.ts`; do not create a second pool or expose the raw pool to feature code.
 3. Implement a transaction helper that acquires a connection, begins a transaction, commits on success, rolls back on failure, and releases the connection in `finally`.
 4. Define typed row models using only the actual database columns; do not invent columns such as `ReadAt` in `notifications` or attachment fields in `disaster_chat`.
 5. Define repository result mapping to public DTOs. Device token must be omitted from public response DTOs.
@@ -1165,13 +1165,24 @@ This section turns the 15 stage summaries above into the actual implementation s
 
 **Stage 2 tests and gate**
 
-- Create `backend/tests/communication/database.test.ts`.
-- Test parameterized queries with mocked pool/connection; assert user-provided values are passed as bind parameters, not interpolated into SQL strings.
+- Add `backend/tests/communication.database.test.ts` under the existing `backend/tests/` folder; do not add a test subfolder for this stage.
+- Test that query values are passed as bind parameters, not interpolated into SQL strings.
 - Test transaction sequence: acquire -> begin -> callback -> commit -> release.
-- Test rollback sequence on callback failure and verify the original failure is not replaced by a rollback error.
-- Run `cd backend; npx jest tests/communication/database.test.ts --runInBand`.
+- Test rollback after operation and commit failures, rollback failure aggregation, connection acquisition failure, and connection release.
+- Test row-to-DTO mapping, unsafe bigint rejection, safe database error mapping, and that device tokens never appear in public DTOs.
+- Run `cd backend; npx jest tests/communication.database.test.ts --runInBand`.
 - Run `cd backend; npm run build`.
-- Pass only when no feature write query exists and build/tests pass.
+- Pass only when no feature write query exists, no database connection/write was needed by tests, and build/tests pass.
+
+**Execution record**
+
+- Status: complete on 2026-12-28.
+- Stage 1 prerequisite: complete; API contract routes, shared DTO types, backend build, frontend checks, and route smoke tests passed.
+- Stage 2 implementation: shared parameterized-query and transaction helpers in `backend/src/config/db.ts`; M08 row types, DTO mappers, safe repository error, and shared-pool wrappers in `backend/src/modules/communication/communication.repository.ts`.
+- Stage 2 tests: `backend/tests/communication.database.test.ts`, 12 tests passed.
+- Validation: backend tests, build, and lint passed; frontend tests, type-check, and lint passed.
+- Database impact: no database connection or live data write; no schema change; no feature SQL/write query added.
+- Git impact: no branch change and no commit.
 
 ### Stage 3 - Entity and Reference Validation: Do This in Order
 
