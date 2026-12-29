@@ -758,6 +758,18 @@ Do not physically delete announcement rows.
 
 - Announcement create/list/deactivate flows work without changing shared schema.
 
+### Stage 7 Execution Record
+
+- Status: implementation and automated verification complete; live database verification is partial because the authorized test-data policy permits inserts only.
+- API: implemented global announcement creation and active/unexpired cursor-paginated listing, plus soft deactivation through `PATCH /api/m08/announcements/:anId/deactivate`. The existing `announcement` table has no audience column, so announcements are global.
+- Identity limitation: write routes use the development-only `X-Dev-User-Id` shim and verify that the user exists. This is not authentication or role-based authorization; requests are rejected outside development. Replace the shim with the project's trusted identity and authorization before production use.
+- Automated coverage: `backend/tests/communication.announcements.test.ts` and `backend/tests/communication.announcement.routes.test.ts` cover validation boundaries, schema-column-safe insert/update statements, active listing, pagination, missing references, idempotent deactivation, route identity checks, and non-development write rejection.
+- Validation: `npm --prefix backend test -- --runInBand` passed (107 tests across 10 suites); `npm --prefix backend run build` passed; `npm --prefix backend run lint` passed; `npm --prefix frontend test` passed (8 tests across 2 suites); `cd frontend; npx tsc --noEmit` passed; `npm --prefix frontend run lint` passed; `npm --prefix backend run test:db-live` passed with a read-only connectivity check.
+- Live integration: create and list passed against the configured database. The test inserted announcement `AN_ID=1` with title `M08-STAGE7-INTEGRATION-TEST-20261229T143047817`; the row remains for inspection. No existing row was updated or deleted. Live deactivation was intentionally not invoked because it would update the inserted row, beyond the authorized insert-only test-data scope; its behavior is covered by mocked repository and HTTP tests.
+- Database impact: no schema, table, column, or type changes. One marked announcement row was inserted; no row was updated or deleted.
+- Git impact: stayed on `tharidi`; no commit or push.
+- Gate: do not begin Stage 8's live database verification until a disposable database or explicit approval to update the marked test row is available.
+
 ---
 
 ## Stage 8: Announcement Read Receipts

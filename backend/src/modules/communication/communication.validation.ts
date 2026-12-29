@@ -1,3 +1,5 @@
+import type { CreateAnnouncementRequest } from './communication.types';
+
 export class InvalidReferenceIdError extends Error {
   readonly statusCode = 400;
   readonly code = 'INVALID_REFERENCE_ID';
@@ -18,10 +20,32 @@ export class CommunicationReferenceNotFoundError extends Error {
   }
 }
 
+export class InvalidAnnouncementError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_ANNOUNCEMENT';
+
+  constructor(message = 'Announcement data is invalid.') {
+    super(message);
+    this.name = 'InvalidAnnouncementError';
+  }
+}
+
+export class AnnouncementNotFoundError extends Error {
+  readonly statusCode = 404;
+  readonly code = 'ANNOUNCEMENT_NOT_FOUND';
+
+  constructor() {
+    super('Announcement was not found.');
+    this.name = 'AnnouncementNotFoundError';
+  }
+}
+
 // Count Unicode code points rather than JavaScript UTF-16 code units.
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const DEFAULT_CHAT_HISTORY_LIMIT = 20;
 export const MAX_CHAT_HISTORY_LIMIT = 100;
+export const MAX_ANNOUNCEMENT_LIMIT = 100;
+export const DEFAULT_ANNOUNCEMENT_LIMIT = 20;
 
 export class InvalidChatMessageError extends Error {
   readonly statusCode = 400;
@@ -106,6 +130,89 @@ export function parseChatHistoryCursor(value: unknown): number {
   } catch (error) {
     if (error instanceof InvalidReferenceIdError) {
       throw new InvalidChatHistoryQueryError();
+    }
+    throw error;
+  }
+}
+
+export interface ValidatedAnnouncementInput {
+  title: string | null;
+  message: string;
+  expiresAt: Date | null;
+}
+
+// Titles are optional; blank titles become NULL to match the shared table's nullable column.
+export function validateAnnouncementInput(value: unknown): ValidatedAnnouncementInput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidAnnouncementError();
+  }
+
+  const request = value as Partial<CreateAnnouncementRequest>;
+  let title: string | null = null;
+  if (request.title !== undefined && request.title !== null) {
+    if (typeof request.title !== 'string') {
+      throw new InvalidAnnouncementError('Announcement title must be text.');
+    }
+    const trimmedTitle = request.title.trim();
+    if (Array.from(trimmedTitle).length > 150) {
+      throw new InvalidAnnouncementError('Announcement title cannot exceed 150 characters.');
+    }
+    title = trimmedTitle.length > 0 ? trimmedTitle : null;
+  }
+
+  if (typeof request.message !== 'string' || request.message.trim().length === 0) {
+    throw new InvalidAnnouncementError('Announcement message is required.');
+  }
+
+  let expiresAt: Date | null = null;
+  if (request.expiresAt !== undefined && request.expiresAt !== null) {
+    if (
+      typeof request.expiresAt !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(
+        request.expiresAt,
+      )
+    ) {
+      throw new InvalidAnnouncementError('Expiration must be an ISO 8601 timestamp with timezone.');
+    }
+
+    const parsedExpiry = new Date(request.expiresAt);
+    if (!Number.isFinite(parsedExpiry.getTime()) || parsedExpiry.getTime() <= Date.now()) {
+      throw new InvalidAnnouncementError('Expiration must be a future date and time.');
+    }
+    expiresAt = parsedExpiry;
+  }
+
+  // Persist trimmed message text to avoid storing accidental leading/trailing whitespace.
+  return {
+    title,
+    message: request.message.trim(),
+    expiresAt,
+  };
+}
+
+export function parseAnnouncementLimit(value: unknown): number {
+  if (value === undefined) {
+    return DEFAULT_ANNOUNCEMENT_LIMIT;
+  }
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
+    throw new InvalidAnnouncementError('Announcement limit must be a positive integer.');
+  }
+  const limit = Number(value);
+  if (!Number.isSafeInteger(limit) || limit > MAX_ANNOUNCEMENT_LIMIT) {
+    throw new InvalidAnnouncementError(`Announcement limit cannot exceed ${MAX_ANNOUNCEMENT_LIMIT}.`);
+  }
+  return limit;
+}
+
+export function parseAnnouncementCursor(value: unknown): number {
+  if (value === undefined) {
+    return 0;
+  }
+  try {
+    return parsePositiveId(value);
+  } catch (error) {
+    if (error instanceof InvalidReferenceIdError) {
+      throw new InvalidAnnouncementError('Announcement cursor must be a positive ID.');
     }
     throw error;
   }

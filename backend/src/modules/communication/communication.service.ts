@@ -1,4 +1,5 @@
 import type {
+  AnnouncementResponse,
   ChatMessageResponse,
   ChatRoomResponse,
   PaginatedResponse,
@@ -10,15 +11,23 @@ import {
   findChatMessagesAfterCursor,
   getOrCreateChatRoomForFirstMessage,
   insertChatMessage,
+  insertAnnouncement,
+  findActiveAnnouncementsAfterCursor,
+  setAnnouncementInactive,
+  announcementExists,
   userExists,
 } from './communication.repository';
 import {
+  AnnouncementNotFoundError,
   CommunicationReferenceNotFoundError,
   normalizeChatMessage,
+  parseAnnouncementCursor,
+  parseAnnouncementLimit,
   parseChatHistoryCursor,
   parseChatHistoryLimit,
   parsePositiveId,
   requireExistingReference,
+  validateAnnouncementInput,
 } from './communication.validation';
 
 export class ChatRoomNotFoundError extends Error {
@@ -38,6 +47,48 @@ export class ChatRoomClosedError extends Error {
   constructor() {
     super('Chat room is closed.');
     this.name = 'ChatRoomClosedError';
+  }
+}
+
+export async function createAnnouncement(
+  creatorId: unknown,
+  input: unknown,
+): Promise<AnnouncementResponse> {
+  const validatedInput = validateAnnouncementInput(input);
+  // Use only the controller-supplied actor ID; never trust a creator ID from the request body.
+  const userId = await requireExistingReference(creatorId, userExists);
+  return insertAnnouncement(
+    userId,
+    validatedInput.title,
+    validatedInput.message,
+    validatedInput.expiresAt,
+  );
+}
+
+export async function listActiveAnnouncements(
+  query: { limit?: unknown; cursor?: unknown } = {},
+): Promise<PaginatedResponse<AnnouncementResponse>> {
+  const limit = parseAnnouncementLimit(query.limit);
+  const cursor = parseAnnouncementCursor(query.cursor);
+  // Fetch one extra row so the response can report hasMore without a separate COUNT query.
+  const fetchedAnnouncements = await findActiveAnnouncementsAfterCursor(cursor, limit + 1);
+  const hasMore = fetchedAnnouncements.length > limit;
+  const items = hasMore ? fetchedAnnouncements.slice(0, limit) : fetchedAnnouncements;
+  const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].anId : null;
+
+  return { items, pagination: { nextCursor, hasMore } };
+}
+
+export async function deactivateAnnouncement(
+  actorId: unknown,
+  announcementId: unknown,
+): Promise<void> {
+  await requireExistingReference(actorId, userExists);
+  const id = parsePositiveId(announcementId);
+  const updated = await setAnnouncementInactive(id);
+  // A zero-row update can mean already inactive or missing; distinguish those outcomes.
+  if (!updated && !(await announcementExists(id))) {
+    throw new AnnouncementNotFoundError();
   }
 }
 

@@ -1,0 +1,134 @@
+import request from 'supertest';
+import { app } from '../src/app';
+import { closeDatabase } from '../src/config/db';
+import { env } from '../src/config/env';
+import {
+  createAnnouncement,
+  deactivateAnnouncement,
+  listActiveAnnouncements,
+} from '../src/modules/communication/communication.service';
+
+jest.mock('../src/config/db', () => ({
+  ...jest.requireActual('../src/config/db'),
+  closeDatabase: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('../src/modules/communication/communication.service', () => ({
+  readDisasterChatRoom: jest.fn(),
+  readDisasterChatHistory: jest.fn(),
+  sendDisasterChatMessage: jest.fn(),
+  createAnnouncement: jest.fn(),
+  listActiveAnnouncements: jest.fn(),
+  deactivateAnnouncement: jest.fn(),
+}));
+
+const mockCreateAnnouncement = jest.mocked(createAnnouncement);
+const mockListActiveAnnouncements = jest.mocked(listActiveAnnouncements);
+const mockDeactivateAnnouncement = jest.mocked(deactivateAnnouncement);
+const originalNodeEnv = env.NODE_ENV;
+
+const announcement = {
+  anId: 41,
+  createdBy: 7,
+  createdAt: '2026-01-01T10:00:00.000Z',
+  title: 'Emergency update',
+  message: 'Teams are responding.',
+  isActive: true,
+  expiresAt: null,
+};
+
+describe('M08 announcement HTTP routes', () => {
+  beforeEach(() => {
+    env.NODE_ENV = 'development';
+    mockCreateAnnouncement.mockResolvedValue(announcement);
+    mockListActiveAnnouncements.mockResolvedValue({
+      items: [announcement],
+      pagination: { nextCursor: null, hasMore: false },
+    });
+    mockDeactivateAnnouncement.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    env.NODE_ENV = originalNodeEnv;
+    jest.clearAllMocks();
+    jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await closeDatabase();
+  });
+
+  it('creates an announcement with the development identity and ignores body creator IDs', async () => {
+    const response = await request(app)
+      .post('/api/m08/announcements')
+      .set('X-Dev-User-Id', '7')
+      .send({ title: 'Emergency update', message: 'Teams are responding.', createdBy: 999 });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual(announcement);
+    expect(mockCreateAnnouncement).toHaveBeenCalledWith(7, {
+      title: 'Emergency update',
+      message: 'Teams are responding.',
+      createdBy: 999,
+    });
+  });
+
+  it('requires a development identity for announcement writes', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/announcements')
+      .send({ message: 'No user identity' });
+
+    expect(response.status).toBe(401);
+    expect(mockCreateAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('rejects announcement writes outside development mode', async () => {
+    env.NODE_ENV = 'production';
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/announcements')
+      .set('X-Dev-User-Id', '7')
+      .send({ message: 'Must not create' });
+
+    expect(response.status).toBe(401);
+    expect(mockCreateAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('lists global announcements with pagination and no user-selected audience', async () => {
+    const response = await request(app)
+      .get('/api/m08/announcements')
+      .query({ limit: 10, cursor: 15, audience: 'All' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      items: [announcement],
+      pagination: { nextCursor: null, hasMore: false },
+    });
+    expect(mockListActiveAnnouncements).toHaveBeenCalledWith({
+      limit: '10',
+      cursor: '15',
+    });
+  });
+
+  it('requires a development identity to deactivate an announcement', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app).patch('/api/m08/announcements/41/deactivate');
+
+    expect(response.status).toBe(401);
+    expect(mockDeactivateAnnouncement).not.toHaveBeenCalled();
+  });
+
+  it('deactivates an announcement without exposing a response body', async () => {
+    const response = await request(app)
+      .patch('/api/m08/announcements/41/deactivate')
+      .set('X-Dev-User-Id', '7');
+
+    expect(response.status).toBe(204);
+    expect(response.text).toBe('');
+    expect(mockDeactivateAnnouncement).toHaveBeenCalledWith(7, '41');
+  });
+});

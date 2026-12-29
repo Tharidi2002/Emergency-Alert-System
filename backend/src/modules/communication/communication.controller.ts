@@ -1,6 +1,9 @@
 import type { Request, Response } from 'express';
 import { env } from '../../config/env';
 import {
+  createAnnouncement,
+  deactivateAnnouncement,
+  listActiveAnnouncements,
   readDisasterChatHistory,
   readDisasterChatRoom,
   sendDisasterChatMessage,
@@ -80,6 +83,51 @@ export async function getDisasterChatHistory(
       cursor: request.query.cursor,
     });
     response.status(200).json(history);
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Announcements are global until a supported audience target exists in the shared schema.
+export async function postAnnouncement(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const creatorId = getDevelopmentUserId(request);
+    const announcement = await createAnnouncement(creatorId, request.body);
+    response.status(201).json(announcement);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getActiveAnnouncements(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const announcements = await listActiveAnnouncements({
+      limit: request.query.limit,
+      cursor: request.query.cursor,
+    });
+    response.status(200).json(announcements);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function patchDeactivateAnnouncement(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const actorId = getDevelopmentUserId(request);
+    await deactivateAnnouncement(actorId, request.params.anId);
+    response.status(204).end();
   } catch (error) {
     next(error);
   }

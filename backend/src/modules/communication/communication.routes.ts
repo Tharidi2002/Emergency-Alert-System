@@ -1,9 +1,12 @@
 import { Router } from 'express';
 import {
   communicationNotImplemented,
+  getActiveAnnouncements,
   getDisasterChatHistory,
   getDisasterChatRoom,
   postDisasterChatMessage,
+  postAnnouncement,
+  patchDeactivateAnnouncement,
 } from './communication.controller';
 
 const communicationRouter = Router();
@@ -18,9 +21,12 @@ communicationRouter.get('/disasters/:diId/chat', getDisasterChatRoom);
 communicationRouter.post('/disasters/:diId/chat/messages', postDisasterChatMessage);
 communicationRouter.get('/disasters/:diId/chat/messages', getDisasterChatHistory);
 
+// Announcements are global and cursor-paginated; writes use the development-only identity shim.
+communicationRouter.post('/announcements', postAnnouncement);
+communicationRouter.get('/announcements', getActiveAnnouncements);
+communicationRouter.patch('/announcements/:anId/deactivate', patchDeactivateAnnouncement);
+
 // These routes are reserved for later M08 stages and return 501 until implemented.
-communicationRouter.post('/announcements', communicationNotImplemented);
-communicationRouter.get('/announcements', communicationNotImplemented);
 communicationRouter.post('/announcements/:anId/read', communicationNotImplemented);
 communicationRouter.get('/notifications', communicationNotImplemented);
 communicationRouter.post('/devices', communicationNotImplemented);
