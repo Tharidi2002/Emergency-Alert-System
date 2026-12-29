@@ -83,6 +83,7 @@ export class CommunicationRepositoryError extends Error {
 }
 
 function mapDatabaseId(value: DatabaseId): number {
+  // Avoid silently rounding a BIGINT that JavaScript cannot represent exactly.
   const id = typeof value === 'number' ? value : Number(value);
   if (!Number.isSafeInteger(id) || id < 0) {
     throw new CommunicationRepositoryError();
@@ -282,6 +283,7 @@ export async function closeChatRoom(chatRoomId: unknown): Promise<ChatRoomRespon
   if (!existingRoom) {
     throw new CommunicationReferenceNotFoundError();
   }
+  // A repeated close must preserve the original end time.
   if (existingRoom.endedAt !== null) {
     return existingRoom;
   }
@@ -308,6 +310,7 @@ export async function insertChatMessage(
 ): Promise<ChatMessageResponse> {
   const roomId = parsePositiveId(chatRoomId);
   const userId = parsePositiveId(senderId);
+  // Let MySQL generate DC_ID and SentAt, then return the persisted timestamp and row ID.
   const insertResult = await queryCommunicationDatabase<mysql.ResultSetHeader>(
     'INSERT INTO disaster_chat (DCI_ID, SentBy, Message) VALUES (?, ?, ?)',
     [roomId, userId, message],
@@ -337,6 +340,7 @@ export async function findChatMessagesAfterCursor(
     throw new CommunicationRepositoryError();
   }
 
+  // cursor is the last seen DC_ID; SentAt plus DC_ID gives deterministic chronological order.
   const rows = await queryCommunicationDatabase<MysqlRow<ChatMessageRow>[]>(
     'SELECT DC_ID, DCI_ID, SentBy, SentAt, Message FROM disaster_chat WHERE DCI_ID = ? AND DC_ID > ? ORDER BY SentAt ASC, DC_ID ASC LIMIT ?',
     [roomId, cursor, limit],

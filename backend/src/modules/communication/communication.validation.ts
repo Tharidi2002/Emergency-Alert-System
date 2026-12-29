@@ -18,6 +18,7 @@ export class CommunicationReferenceNotFoundError extends Error {
   }
 }
 
+// Count Unicode code points rather than JavaScript UTF-16 code units.
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const DEFAULT_CHAT_HISTORY_LIMIT = 20;
 export const MAX_CHAT_HISTORY_LIMIT = 100;
@@ -95,6 +96,7 @@ export function parseChatHistoryLimit(value: unknown): number {
   return limit;
 }
 
+// Zero is the internal first-page sentinel; public cursors must be positive message IDs.
 export function parseChatHistoryCursor(value: unknown): number {
   if (value === undefined) {
     return 0;
@@ -109,7 +111,7 @@ export function parseChatHistoryCursor(value: unknown): number {
   }
 }
 
-// Call this only with an identity resolved by trusted backend authentication, not a client body ID.
+// This checks that an ID exists; callers must authenticate or otherwise resolve its source first.
 export async function requireExistingReference(
   value: unknown,
   exists: (id: number) => Promise<boolean>,

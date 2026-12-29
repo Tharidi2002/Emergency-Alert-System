@@ -26,6 +26,7 @@ export const devicePlatforms = ['Android', 'iOS', 'Web'] as const;
 
 export type DevicePlatform = (typeof devicePlatforms)[number];
 
+// The sender is resolved by the backend and is intentionally not accepted in the JSON body.
 export interface CreateChatMessageRequest {
   message: string;
 }
@@ -97,6 +98,7 @@ export interface DeviceResponse {
 export interface PaginatedResponse<T> {
   items: T[];
   pagination: {
+    // The last item ID to pass as cursor when hasMore is true.
     nextCursor: number | null;
     hasMore: boolean;
   };

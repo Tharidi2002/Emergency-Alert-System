@@ -22,7 +22,7 @@ class DevelopmentIdentityRequiredError extends Error {
   }
 }
 
-// This temporary identity header is restricted to local development, never production.
+// This is a development identity shim, not authentication; production always rejects the header.
 function getDevelopmentUserId(request: Request): number {
   if (env.NODE_ENV !== 'development') {
     throw new DevelopmentIdentityRequiredError();

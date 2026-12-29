@@ -17,6 +17,7 @@ export type NotificationAudience =
 
 export type DevicePlatform = 'Android' | 'iOS' | 'Web';
 
+// The backend resolves the sender; clients must not add SentBy to this request.
 export interface CreateChatMessageRequest {
   message: string;
 }
@@ -88,6 +89,7 @@ export interface DeviceResponse {
 export interface PaginatedResponse<T> {
   items: T[];
   pagination: {
+    // Pass this ID as cursor when hasMore is true.
     nextCursor: number | null;
     hasMore: boolean;
   };

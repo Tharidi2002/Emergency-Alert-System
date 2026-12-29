@@ -46,6 +46,7 @@ export async function sendDisasterChatMessage(
   senderId: unknown,
   messageInput: unknown,
 ): Promise<ChatMessageResponse> {
+  // Validate content and sender before lazy room creation so rejected requests leave no empty room.
   const normalizedMessage = normalizeChatMessage(messageInput);
   const id = parsePositiveId(disasterId);
   const userId = await requireExistingReference(senderId, userExists);
@@ -67,9 +68,11 @@ export async function readDisasterChatHistory(
   const cursor = parseChatHistoryCursor(query.cursor);
   await requireExistingReference(readerId, userExists);
   const room = await readDisasterChatRoom(disasterId);
+  // Fetch one extra row to determine hasMore without a separate count query.
   const fetchedMessages = await findChatMessagesAfterCursor(room.dciId, cursor, limit + 1);
   const hasMore = fetchedMessages.length > limit;
   const items = hasMore ? fetchedMessages.slice(0, limit) : fetchedMessages;
+  // Only expose a continuation cursor when another page is available.
   const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].dcId : null;
 
   return {
