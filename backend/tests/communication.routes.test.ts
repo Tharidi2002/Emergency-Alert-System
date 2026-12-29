@@ -4,7 +4,6 @@ import { app } from '../src/app';
 import { closeDatabase, executeDatabaseQuery } from '../src/config/db';
 
 const communicationEndpoints = [
-  ['GET', '/api/m08/notifications'],
   ['POST', '/api/m08/devices'],
   ['DELETE', '/api/m08/devices/1'],
 ] as const;
@@ -92,11 +91,9 @@ describe('M08 communication route contract', () => {
     '%s %s is mounted and explicitly pending',
     async (method, path) => {
       const response =
-        method === 'GET'
-          ? await request(app).get(path)
-          : method === 'POST'
-            ? await request(app).post(path)
-            : await request(app).delete(path);
+        method === 'POST'
+          ? await request(app).post(path)
+          : await request(app).delete(path);
 
       expect(response.status).toBe(501);
       expect(response.body).toEqual({ error: 'Communication endpoint not implemented' });

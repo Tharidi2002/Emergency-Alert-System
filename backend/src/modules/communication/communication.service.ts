@@ -5,6 +5,7 @@ import type {
   ChatRoomResponse,
   PaginatedResponse,
   NotificationResponse,
+  NotificationUserRole,
 } from './communication.types';
 import {
   findChatRoomByDisasterId,
@@ -24,6 +25,8 @@ import {
   insertNotificationWithAudiences,
   userExists,
   incidentExists,
+  findNotificationUserRole,
+  findNotificationsForAudience,
 } from './communication.repository';
 import {
   AnnouncementUnavailableError,
@@ -38,6 +41,8 @@ import {
   requireExistingReference,
   validateAnnouncementInput,
   validateNotificationInput,
+  parseNotificationCursor,
+  parseNotificationLimit,
 } from './communication.validation';
 
 export class ChatRoomNotFoundError extends Error {
@@ -166,6 +171,24 @@ export async function createNotification(
     diId,
     inId,
   });
+}
+
+export async function listNotificationsForUser(
+  userId: unknown,
+  query: { limit?: unknown; cursor?: unknown } = {},
+): Promise<PaginatedResponse<NotificationResponse>> {
+  const limit = parseNotificationLimit(query.limit);
+  const cursor = parseNotificationCursor(query.cursor);
+  const verifiedUserId = await requireExistingReference(userId, userExists);
+  const userType: NotificationUserRole | null = await findNotificationUserRole(verifiedUserId);
+
+  // Fetch one extra row so callers get hasMore without a separate COUNT query.
+  const fetchedNotifications = await findNotificationsForAudience(userType, cursor, limit + 1);
+  const hasMore = fetchedNotifications.length > limit;
+  const items = hasMore ? fetchedNotifications.slice(0, limit) : fetchedNotifications;
+  const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].nfId : null;
+
+  return { items, pagination: { nextCursor, hasMore } };
 }
 
 export async function sendDisasterChatMessage(

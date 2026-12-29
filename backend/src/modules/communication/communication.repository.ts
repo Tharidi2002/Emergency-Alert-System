@@ -2,6 +2,7 @@ import type { PoolConnection } from 'mysql2/promise';
 import type { ExecuteValues } from 'mysql2';
 import mysql from 'mysql2/promise';
 import { executeDatabaseQuery, withDatabaseTransaction } from '../../config/db';
+import { notificationAudiences } from './communication.types';
 import type {
   AnnouncementReadResponse,
   AnnouncementResponse,
@@ -12,6 +13,7 @@ import type {
   NotificationAudience,
   NotificationEvent,
   NotificationResponse,
+  NotificationUserRole,
 } from './communication.types';
 import { CommunicationReferenceNotFoundError, parsePositiveId } from './communication.validation';
 
@@ -64,6 +66,10 @@ export interface NotificationRow {
   AN_ID: DatabaseId | null;
   DI_ID: DatabaseId | null;
   IN_ID: DatabaseId | null;
+}
+
+export interface NotificationListRow extends NotificationRow {
+  AudienceTypes: string | null;
 }
 
 export interface CreateNotificationRecord {
@@ -273,6 +279,59 @@ export async function insertNotificationWithAudiences(
     }
     throw new CommunicationRepositoryError();
   }
+}
+
+export async function findNotificationUserRole(
+  userId: unknown,
+): Promise<NotificationUserRole | null> {
+  const id = parsePositiveId(userId);
+  const rows = await queryCommunicationDatabase<MysqlRow<{ UserType: string }>[]>(
+    'SELECT UserType FROM user_info WHERE U_ID = ? LIMIT 1',
+    [id],
+  );
+  const userType = rows[0]?.UserType;
+  if (userType === undefined) {
+    // A user without a profile role is still eligible for notifications targeted to All.
+    return null;
+  }
+  if (!isNotificationUserRole(userType)) {
+    throw new CommunicationRepositoryError();
+  }
+  return userType;
+}
+
+function isNotificationUserRole(value: string): value is NotificationUserRole {
+  return value !== 'All' && notificationAudiences.some((audience) => audience === value);
+}
+
+function isNotificationAudience(value: string): value is NotificationAudience {
+  return notificationAudiences.some((audience) => audience === value);
+}
+
+function mapNotificationAudienceList(value: string | null): NotificationAudience[] {
+  const audienceValues = value ? [...new Set(value.split(',').filter(Boolean))] : [];
+  const supportedAudiences = audienceValues.filter(isNotificationAudience);
+  if (supportedAudiences.length === 0 || supportedAudiences.length !== audienceValues.length) {
+    throw new CommunicationRepositoryError();
+  }
+  return supportedAudiences;
+}
+
+export async function findNotificationsForAudience(
+  userType: NotificationUserRole | null,
+  cursor: number,
+  limit: number,
+): Promise<NotificationResponse[]> {
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new CommunicationRepositoryError();
+  }
+
+  // Administrators follow the same exact-role-or-All policy; no role gets implicit elevation.
+  const rows = await queryCommunicationDatabase<MysqlRow<NotificationListRow>[]>(
+    "SELECT n.NF_ID, n.CreatedBy, n.CreatedAt, n.Message, n.Event, n.AN_ID, n.DI_ID, n.IN_ID, GROUP_CONCAT(DISTINCT audience.UserType ORDER BY audience.UserType SEPARATOR ',') AS AudienceTypes FROM notifications n INNER JOIN notification_user_types audience ON audience.NF_ID = n.NF_ID WHERE (audience.UserType = 'All' OR (? IS NOT NULL AND audience.UserType = ?)) AND n.NF_ID > ? GROUP BY n.NF_ID, n.CreatedBy, n.CreatedAt, n.Message, n.Event, n.AN_ID, n.DI_ID, n.IN_ID ORDER BY n.CreatedAt ASC, n.NF_ID ASC LIMIT ?",
+    [userType, userType, cursor, limit],
+  );
+  return rows.map((row) => mapNotificationRow(row, mapNotificationAudienceList(row.AudienceTypes)));
 }
 
 async function referenceExists(sql: string, value: unknown): Promise<boolean> {

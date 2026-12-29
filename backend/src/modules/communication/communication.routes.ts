@@ -10,6 +10,7 @@ import {
   patchDeactivateAnnouncement,
   postAnnouncementRead,
   postNotification,
+  getNotificationsForCurrentUser,
 } from './communication.controller';
 
 const communicationRouter = Router();
@@ -37,7 +38,7 @@ communicationRouter.post('/announcements/:anId/read', postAnnouncementRead);
 communicationRouter.post('/notifications', postNotification);
 
 // These routes are reserved for later M08 stages and return 501 until implemented.
-communicationRouter.get('/notifications', communicationNotImplemented);
+communicationRouter.get('/notifications', getNotificationsForCurrentUser);
 communicationRouter.post('/devices', communicationNotImplemented);
 communicationRouter.delete('/devices/:udId', communicationNotImplemented);
 

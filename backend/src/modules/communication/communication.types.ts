@@ -21,6 +21,7 @@ export const notificationAudiences = [
 ] as const;
 
 export type NotificationAudience = (typeof notificationAudiences)[number];
+export type NotificationUserRole = Exclude<NotificationAudience, 'All'>;
 
 export const devicePlatforms = ['Android', 'iOS', 'Web'] as const;
 

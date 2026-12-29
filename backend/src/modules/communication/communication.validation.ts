@@ -67,12 +67,24 @@ export class InvalidNotificationError extends Error {
   }
 }
 
+export class InvalidNotificationQueryError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_NOTIFICATION_QUERY';
+
+  constructor(message = 'Notification query is invalid.') {
+    super(message);
+    this.name = 'InvalidNotificationQueryError';
+  }
+}
+
 // Count Unicode code points rather than JavaScript UTF-16 code units.
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const DEFAULT_CHAT_HISTORY_LIMIT = 20;
 export const MAX_CHAT_HISTORY_LIMIT = 100;
 export const MAX_ANNOUNCEMENT_LIMIT = 100;
 export const DEFAULT_ANNOUNCEMENT_LIMIT = 20;
+export const MAX_NOTIFICATION_LIMIT = 100;
+export const DEFAULT_NOTIFICATION_LIMIT = 20;
 
 export class InvalidChatMessageError extends Error {
   readonly statusCode = 400;
@@ -220,6 +232,37 @@ export function validateNotificationInput(value: unknown): ValidatedNotification
     diId: parseOptionalNotificationReference(request.diId),
     inId: parseOptionalNotificationReference(request.inId),
   };
+}
+
+export function parseNotificationLimit(value: unknown): number {
+  if (value === undefined) {
+    return DEFAULT_NOTIFICATION_LIMIT;
+  }
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
+    throw new InvalidNotificationQueryError('Notification limit must be a positive integer.');
+  }
+  const limit = Number(value);
+  if (!Number.isSafeInteger(limit) || limit > MAX_NOTIFICATION_LIMIT) {
+    throw new InvalidNotificationQueryError(
+      `Notification limit cannot exceed ${MAX_NOTIFICATION_LIMIT}.`,
+    );
+  }
+  return limit;
+}
+
+// Zero is the internal first-page sentinel; public cursors are positive notification IDs.
+export function parseNotificationCursor(value: unknown): number {
+  if (value === undefined) {
+    return 0;
+  }
+  try {
+    return parsePositiveId(value);
+  } catch (error) {
+    if (error instanceof InvalidReferenceIdError) {
+      throw new InvalidNotificationQueryError('Notification cursor must be a positive ID.');
+    }
+    throw error;
+  }
 }
 
 // Titles are optional; blank titles become NULL to match the shared table's nullable column.

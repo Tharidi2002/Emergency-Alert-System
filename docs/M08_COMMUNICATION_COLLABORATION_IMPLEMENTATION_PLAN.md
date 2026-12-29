@@ -923,6 +923,19 @@ Allowed insert:
 - Audience filtering uses exact enum values.
 - Notification target behavior is testable.
 
+### Stage 10 Execution Record
+
+- Status: implementation and development-mode verification complete.
+- API: `GET /api/m08/notifications?limit=20&cursor=<NF_ID>` now requires the current development identity and returns one notification per `NF_ID` with only `All` and exact-role audience matches.
+- Role policy: `Administrator` sees only `Administrator` and `All` targets; it is not implicitly elevated to other roles. A user without a `user_info` row sees only `All`-targeted notifications. `notification_user_types.UserType` is validated against the existing enum before it is returned.
+- Query behavior: joins audience mappings, groups duplicate matching rows using `GROUP_CONCAT(DISTINCT ...)`, and orders by `CreatedAt`, then `NF_ID`. Cursor pagination uses the existing primary-key cursor contract. Notification reads do not write read-state rows.
+- Comments: added short English comments for the no-profile fallback, exact-role administrator policy, and page over-fetch behavior.
+- Automated validation: backend regression passed (172 tests across 16 suites); backend build/lint passed; frontend regression passed (8 tests across 2 suites); frontend type-check/lint and `git diff --check` passed.
+- Live integration: on default port `5000`, user `U_ID=1` with role `Civilian` received the new `Civilian` notification (`NF_ID=5`) and the `All` notification (`NF_ID=6`), while the existing `Administrator`-only notification (`NF_ID=4`) was excluded. The backend was stopped and port 5000 is free.
+- Database impact: no schema/table/type changes. Two marked notification rows and their audience mappings were inserted for the live test; no existing rows were updated or deleted.
+- Identity limitation: access still uses the development-only `X-Dev-User-Id` shim; replace it with trusted authentication before production use.
+- Git impact: no commit or push.
+
 ---
 
 ## Stage 11: Device Registration

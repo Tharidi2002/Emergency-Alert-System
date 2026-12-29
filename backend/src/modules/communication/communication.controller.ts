@@ -7,6 +7,7 @@ import {
   markAnnouncementRead,
   countUnreadAnnouncements,
   createNotification,
+  listNotificationsForUser,
   readDisasterChatHistory,
   readDisasterChatRoom,
   sendDisasterChatMessage,
@@ -173,6 +174,23 @@ export async function postNotification(
     const creatorId = getDevelopmentUserId(request);
     const notification = await createNotification(creatorId, request.body);
     response.status(201).json(notification);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getNotificationsForCurrentUser(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const userId = getDevelopmentUserId(request);
+    const notifications = await listNotificationsForUser(userId, {
+      limit: request.query.limit,
+      cursor: request.query.cursor,
+    });
+    response.status(200).json(notifications);
   } catch (error) {
     next(error);
   }
