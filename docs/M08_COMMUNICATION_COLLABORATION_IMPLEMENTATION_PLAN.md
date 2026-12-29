@@ -344,6 +344,7 @@ POST   /api/m08/disasters/:diId/chat/messages
 GET    /api/m08/disasters/:diId/chat/messages
 POST   /api/m08/announcements
 GET    /api/m08/announcements
+GET    /api/m08/announcements/unread-count
 POST   /api/m08/announcements/:anId/read
 GET    /api/m08/notifications
 POST   /api/m08/devices
@@ -419,6 +420,14 @@ Announcement-read response:
   "anId": 0,
   "uId": 0,
   "readAt": "ISO-8601"
+}
+```
+
+Announcement unread-count response:
+
+```json
+{
+  "unreadCount": 0
 }
 ```
 
@@ -807,6 +816,18 @@ No update or delete is required for duplicate reads.
 ### Stage Exit Criteria
 
 - Announcement read state is persistent and deterministic.
+
+### Stage 8 Execution Record
+
+- Status: implementation and verification complete for the current development-mode integration contract.
+- API: `POST /api/m08/announcements/:anId/read` records the development identity's receipt and returns the persisted `{ anId, uId, readAt }` response. Repeated requests return the existing receipt. `GET /api/m08/announcements/unread-count` returns `{ unreadCount }` for the development identity; the count includes only active, unexpired global announcements without a receipt for that user.
+- Persistence: inserts only `AN_ID` and `U_ID` into the existing `announcement_reads` table; the database generates `ReadAt`. No schema/table/type change and no update/delete is used. SQL rechecks announcement eligibility at insert time. A duplicate composite-key race is treated as an idempotent success.
+- Identity limitation: endpoints use the development-only `X-Dev-User-Id` shim and reject writes outside development. This is not production authentication or role authorization.
+- Automated coverage: `backend/tests/communication.announcement-reads.test.ts` and `backend/tests/communication.announcement.routes.test.ts` cover first/repeated reads, separate users, duplicate-key race, missing references, inactive/expired announcements, guarded insertion, unread-count filters, authenticated development identity, body user-ID ignoring, and production-mode rejection.
+- Validation: full backend regression passed (122 tests across 11 suites); backend build/lint passed; full frontend regression passed (8 tests across 2 suites); frontend type-check/lint passed; read-only database connectivity check and `git diff --check` passed.
+- Live integration: on the default port `5000`, the first POST read inserted and returned the receipt; a repeated POST returned the same `ReadAt`; the request body `uId` was ignored in favor of the development identity; unread count changed from 1 to 0. A follow-up read-only query confirmed exactly one receipt for the marked Stage 7 announcement (`AN_ID=1`) and test user (`U_ID=1`). The server was stopped after testing and port 5000 is free.
+- Database impact: no schema/table/type changes. Exactly one new row was inserted into `announcement_reads` for (`AN_ID=1`, `U_ID=1`); no existing data was updated or deleted.
+- Git impact: no commit or push.
 
 ---
 

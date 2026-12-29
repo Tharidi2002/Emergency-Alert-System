@@ -40,6 +40,16 @@ export class AnnouncementNotFoundError extends Error {
   }
 }
 
+export class AnnouncementUnavailableError extends Error {
+  readonly statusCode = 409;
+  readonly code = 'ANNOUNCEMENT_UNAVAILABLE';
+
+  constructor() {
+    super('Announcement is inactive or expired.');
+    this.name = 'AnnouncementUnavailableError';
+  }
+}
+
 // Count Unicode code points rather than JavaScript UTF-16 code units.
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const DEFAULT_CHAT_HISTORY_LIMIT = 20;

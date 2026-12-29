@@ -1,5 +1,6 @@
 import type {
   AnnouncementResponse,
+  AnnouncementReadResponse,
   ChatMessageResponse,
   ChatRoomResponse,
   PaginatedResponse,
@@ -15,9 +16,14 @@ import {
   findActiveAnnouncementsAfterCursor,
   setAnnouncementInactive,
   announcementExists,
+  findAnnouncementRead,
+  findAnnouncementReadEligibility,
+  insertAnnouncementReadIfEligible,
+  countUnreadAnnouncements as countUnreadAnnouncementsInRepository,
   userExists,
 } from './communication.repository';
 import {
+  AnnouncementUnavailableError,
   AnnouncementNotFoundError,
   CommunicationReferenceNotFoundError,
   normalizeChatMessage,
@@ -90,6 +96,47 @@ export async function deactivateAnnouncement(
   if (!updated && !(await announcementExists(id))) {
     throw new AnnouncementNotFoundError();
   }
+}
+
+export async function markAnnouncementRead(
+  readerId: unknown,
+  announcementId: unknown,
+): Promise<AnnouncementReadResponse> {
+  const userId = await requireExistingReference(readerId, userExists);
+  const anId = parsePositiveId(announcementId);
+
+  // Return an existing receipt first so retries remain successful even after expiry.
+  const existingRead = await findAnnouncementRead(anId, userId);
+  if (existingRead) {
+    return existingRead;
+  }
+
+  const eligibility = await findAnnouncementReadEligibility(anId);
+  if (!eligibility) {
+    throw new AnnouncementNotFoundError();
+  }
+  if (!eligibility.IsActive || !eligibility.IsUnexpired) {
+    throw new AnnouncementUnavailableError();
+  }
+
+  // The insert rechecks eligibility in SQL to avoid racing an expiry or deactivation.
+  await insertAnnouncementReadIfEligible(anId, userId);
+  const insertedRead = await findAnnouncementRead(anId, userId);
+  if (insertedRead) {
+    return insertedRead;
+  }
+
+  // Eligibility may change between the read check and the guarded insert.
+  const currentEligibility = await findAnnouncementReadEligibility(anId);
+  if (!currentEligibility) {
+    throw new AnnouncementNotFoundError();
+  }
+  throw new AnnouncementUnavailableError();
+}
+
+export async function countUnreadAnnouncements(readerId: unknown): Promise<number> {
+  const userId = await requireExistingReference(readerId, userExists);
+  return countUnreadAnnouncementsInRepository(userId);
 }
 
 export async function sendDisasterChatMessage(

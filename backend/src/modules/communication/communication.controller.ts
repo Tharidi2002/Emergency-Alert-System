@@ -4,6 +4,8 @@ import {
   createAnnouncement,
   deactivateAnnouncement,
   listActiveAnnouncements,
+  markAnnouncementRead,
+  countUnreadAnnouncements,
   readDisasterChatHistory,
   readDisasterChatRoom,
   sendDisasterChatMessage,
@@ -128,6 +130,34 @@ export async function patchDeactivateAnnouncement(
     const actorId = getDevelopmentUserId(request);
     await deactivateAnnouncement(actorId, request.params.anId);
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postAnnouncementRead(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const readerId = getDevelopmentUserId(request);
+    const receipt = await markAnnouncementRead(readerId, request.params.anId);
+    response.status(200).json(receipt);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getAnnouncementUnreadCount(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const readerId = getDevelopmentUserId(request);
+    const unreadCount = await countUnreadAnnouncements(readerId);
+    response.status(200).json({ unreadCount });
   } catch (error) {
     next(error);
   }

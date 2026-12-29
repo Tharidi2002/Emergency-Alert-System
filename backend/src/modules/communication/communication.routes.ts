@@ -2,11 +2,13 @@ import { Router } from 'express';
 import {
   communicationNotImplemented,
   getActiveAnnouncements,
+  getAnnouncementUnreadCount,
   getDisasterChatHistory,
   getDisasterChatRoom,
   postDisasterChatMessage,
   postAnnouncement,
   patchDeactivateAnnouncement,
+  postAnnouncementRead,
 } from './communication.controller';
 
 const communicationRouter = Router();
@@ -26,8 +28,11 @@ communicationRouter.post('/announcements', postAnnouncement);
 communicationRouter.get('/announcements', getActiveAnnouncements);
 communicationRouter.patch('/announcements/:anId/deactivate', patchDeactivateAnnouncement);
 
+// Read state is scoped to the current user; it is never accepted from the request body.
+communicationRouter.get('/announcements/unread-count', getAnnouncementUnreadCount);
+communicationRouter.post('/announcements/:anId/read', postAnnouncementRead);
+
 // These routes are reserved for later M08 stages and return 501 until implemented.
-communicationRouter.post('/announcements/:anId/read', communicationNotImplemented);
 communicationRouter.get('/notifications', communicationNotImplemented);
 communicationRouter.post('/devices', communicationNotImplemented);
 communicationRouter.delete('/devices/:udId', communicationNotImplemented);

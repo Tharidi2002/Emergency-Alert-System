@@ -4,7 +4,6 @@ import { app } from '../src/app';
 import { closeDatabase, executeDatabaseQuery } from '../src/config/db';
 
 const communicationEndpoints = [
-  ['POST', '/api/m08/announcements/1/read'],
   ['GET', '/api/m08/notifications'],
   ['POST', '/api/m08/devices'],
   ['DELETE', '/api/m08/devices/1'],

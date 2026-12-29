@@ -3,9 +3,11 @@ import { app } from '../src/app';
 import { closeDatabase } from '../src/config/db';
 import { env } from '../src/config/env';
 import {
+  countUnreadAnnouncements,
   createAnnouncement,
   deactivateAnnouncement,
   listActiveAnnouncements,
+  markAnnouncementRead,
 } from '../src/modules/communication/communication.service';
 
 jest.mock('../src/config/db', () => ({
@@ -20,11 +22,15 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   createAnnouncement: jest.fn(),
   listActiveAnnouncements: jest.fn(),
   deactivateAnnouncement: jest.fn(),
+  markAnnouncementRead: jest.fn(),
+  countUnreadAnnouncements: jest.fn(),
 }));
 
 const mockCreateAnnouncement = jest.mocked(createAnnouncement);
 const mockListActiveAnnouncements = jest.mocked(listActiveAnnouncements);
 const mockDeactivateAnnouncement = jest.mocked(deactivateAnnouncement);
+const mockMarkAnnouncementRead = jest.mocked(markAnnouncementRead);
+const mockCountUnreadAnnouncements = jest.mocked(countUnreadAnnouncements);
 const originalNodeEnv = env.NODE_ENV;
 
 const announcement = {
@@ -36,6 +42,11 @@ const announcement = {
   isActive: true,
   expiresAt: null,
 };
+const announcementRead = {
+  anId: 41,
+  uId: 7,
+  readAt: '2026-01-01T10:00:00.000Z',
+};
 
 describe('M08 announcement HTTP routes', () => {
   beforeEach(() => {
@@ -46,6 +57,8 @@ describe('M08 announcement HTTP routes', () => {
       pagination: { nextCursor: null, hasMore: false },
     });
     mockDeactivateAnnouncement.mockResolvedValue(undefined);
+    mockMarkAnnouncementRead.mockResolvedValue(announcementRead);
+    mockCountUnreadAnnouncements.mockResolvedValue(3);
   });
 
   afterEach(() => {
@@ -130,5 +143,56 @@ describe('M08 announcement HTTP routes', () => {
     expect(response.status).toBe(204);
     expect(response.text).toBe('');
     expect(mockDeactivateAnnouncement).toHaveBeenCalledWith(7, '41');
+  });
+
+  it('marks an announcement read using the development identity, not the body user ID', async () => {
+    const response = await request(app)
+      .post('/api/m08/announcements/41/read')
+      .set('X-Dev-User-Id', '7')
+      .send({ uId: 999 });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(announcementRead);
+    expect(mockMarkAnnouncementRead).toHaveBeenCalledWith(7, '41');
+  });
+
+  it('requires a development identity for announcement read state', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app).post('/api/m08/announcements/41/read');
+
+    expect(response.status).toBe(401);
+    expect(mockMarkAnnouncementRead).not.toHaveBeenCalled();
+  });
+
+  it('rejects announcement read writes outside development mode', async () => {
+    env.NODE_ENV = 'production';
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/announcements/41/read')
+      .set('X-Dev-User-Id', '7');
+
+    expect(response.status).toBe(401);
+    expect(mockMarkAnnouncementRead).not.toHaveBeenCalled();
+  });
+
+  it('returns a user-specific unread count', async () => {
+    const response = await request(app)
+      .get('/api/m08/announcements/unread-count')
+      .set('X-Dev-User-Id', '7');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ unreadCount: 3 });
+    expect(mockCountUnreadAnnouncements).toHaveBeenCalledWith(7);
+  });
+
+  it('rejects unread-count requests without a development identity', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app).get('/api/m08/announcements/unread-count');
+
+    expect(response.status).toBe(401);
+    expect(mockCountUnreadAnnouncements).not.toHaveBeenCalled();
   });
 });

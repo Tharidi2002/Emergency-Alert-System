@@ -49,6 +49,12 @@ export interface AnnouncementReadRow {
   ReadAt: DatabaseDateTime;
 }
 
+export interface AnnouncementReadEligibilityRow {
+  AN_ID: DatabaseId;
+  IsActive: number | boolean;
+  IsUnexpired: number | boolean;
+}
+
 export interface NotificationRow {
   NF_ID: DatabaseId;
   CreatedBy: DatabaseId;
@@ -209,6 +215,72 @@ export function incidentExists(incidentId: unknown): Promise<boolean> {
 
 export function announcementExists(announcementId: unknown): Promise<boolean> {
   return referenceExists('SELECT AN_ID FROM announcement WHERE AN_ID = ? LIMIT 1', announcementId);
+}
+
+export async function findAnnouncementReadEligibility(
+  announcementId: unknown,
+): Promise<AnnouncementReadEligibilityRow | undefined> {
+  const id = parsePositiveId(announcementId);
+  const rows = await queryCommunicationDatabase<MysqlRow<AnnouncementReadEligibilityRow>[]>(
+    'SELECT AN_ID, IsActive, (ExpiresAt IS NULL OR ExpiresAt > CURRENT_TIMESTAMP) AS IsUnexpired FROM announcement WHERE AN_ID = ? LIMIT 1',
+    [id],
+  );
+  return rows[0];
+}
+
+export async function findAnnouncementRead(
+  announcementId: unknown,
+  userId: unknown,
+): Promise<AnnouncementReadResponse | undefined> {
+  const anId = parsePositiveId(announcementId);
+  const readerId = parsePositiveId(userId);
+  const rows = await queryCommunicationDatabase<MysqlRow<AnnouncementReadRow>[]>(
+    'SELECT AN_ID, U_ID, ReadAt FROM announcement_reads WHERE AN_ID = ? AND U_ID = ? LIMIT 1',
+    [anId, readerId],
+  );
+  return rows[0] ? mapAnnouncementReadRow(rows[0]) : undefined;
+}
+
+export async function insertAnnouncementReadIfEligible(
+  announcementId: unknown,
+  userId: unknown,
+): Promise<void> {
+  const anId = parsePositiveId(announcementId);
+  const readerId = parsePositiveId(userId);
+
+  try {
+    // Let the DB set ReadAt and only insert while the announcement is active and unexpired.
+    await executeDatabaseQuery<mysql.ResultSetHeader>(
+      'INSERT INTO announcement_reads (AN_ID, U_ID) SELECT AN_ID, ? FROM announcement WHERE AN_ID = ? AND IsActive = 1 AND (ExpiresAt IS NULL OR ExpiresAt > CURRENT_TIMESTAMP)',
+      [readerId, anId],
+    );
+  } catch (error) {
+    // The composite primary key makes a concurrent duplicate read an expected no-op.
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'ER_DUP_ENTRY'
+    ) {
+      return;
+    }
+    throw new CommunicationRepositoryError();
+  }
+}
+
+export async function countUnreadAnnouncements(userId: unknown): Promise<number> {
+  const readerId = parsePositiveId(userId);
+  const rows = await queryCommunicationDatabase<
+    MysqlRow<{ UnreadCount: number | string }>[]
+  >(
+    'SELECT COUNT(*) AS UnreadCount FROM announcement a WHERE a.IsActive = 1 AND (a.ExpiresAt IS NULL OR a.ExpiresAt > CURRENT_TIMESTAMP) AND NOT EXISTS (SELECT 1 FROM announcement_reads ar WHERE ar.AN_ID = a.AN_ID AND ar.U_ID = ?)',
+    [readerId],
+  );
+  const unreadCount = Number(rows[0]?.UnreadCount);
+  if (!Number.isSafeInteger(unreadCount) || unreadCount < 0) {
+    throw new CommunicationRepositoryError();
+  }
+  return unreadCount;
 }
 
 export function notificationExists(notificationId: unknown): Promise<boolean> {
