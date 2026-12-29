@@ -1286,17 +1286,29 @@ This section turns the 15 stage summaries above into the actual implementation s
 2. From `backend/`, install `socket.io` with `npm install socket.io`. From `frontend/`, install `socket.io-client` with `npm install socket.io-client`. Keep the package manifests and lockfiles in sync; do not hand-edit lockfiles.
 3. Keep the HTTP send-message route as the authoritative write path; the client must not bypass validation by emitting a message event directly.
 4. After the message insert commits, emit `chat:new-message` to `disaster:<DI_ID>`. If database write fails, emit nothing.
-5. Implement authenticated room join/leave handlers and validate the disaster/room association before joining.
+5. Implement authenticated room join/leave handlers and validate the disaster/room association before joining. Until trusted auth exists, use only the Stage 5 development identity shim and reject socket handshakes outside `NODE_ENV=development`.
 6. Implement client reconnect behavior and deduplicate by `DC_ID`.
-7. Add HTTP history polling fallback with a documented interval and cleanup on screen unmount.
+7. Add HTTP history polling fallback every 5 seconds and expose cleanup for the future chat screen's unmount handler.
 8. Ensure server shutdown closes Socket.io and the existing database pool.
 
 **Stage 6 tests and gate**
 
-- Create `backend/tests/communication/chat-socket.test.ts` and `frontend/tests/socketClient.test.tsx`.
+- Add `backend/tests/communication.socket.test.ts`, `backend/tests/communication.chat-message.routes.test.ts`, and `frontend/tests/socketClient.test.tsx` in the existing flat `tests/` folders.
 - Test room isolation, unauthorized join rejection, reconnect/rejoin, successful insert emits once, failed insert emits zero times, duplicate event deduplication, and polling cleanup.
 - Run backend focused Jest test and frontend focused Jest test, then `npm run build` in backend and `npx tsc --noEmit` in frontend.
 - Pass only when HTTP remains functional without a socket connection and no event is sent before transaction success.
+
+**Stage 6 execution record**
+
+- Status: complete for the current local-development integration contract.
+- Backend: added Socket.IO to the existing HTTP server lifecycle; authenticated development handshake verifies `devUserId` against `users.U_ID`; room join verifies both disaster and its existing `disaster_chat_info` row; leave derives a room name only from a validated `DI_ID`. `chat:new-message` publishes only to `disaster:<DI_ID>` after the HTTP send service has persisted and returned the message. Shutdown closes Socket.IO/HTTP and then the shared DB pool.
+- Frontend: added `socket.io-client` service in `frontend/src/services/chatRealtime.ts`. It reconnects, rejoins on each connection, deduplicates by `DC_ID`, and runs cursor-based HTTP history fallback every 5 seconds only while disconnected. Cleanup clears the timer, emits leave, removes listeners, and disconnects. There is no M08 chat screen in the existing frontend yet; screen integration is left for its planned UI stage.
+- Identity limitation: the backend still has no real authentication module. Development Socket.IO identity is a test-only development-mode mechanism, not production authentication; Stage 15 must replace it before production use.
+- Automated tests: backend socket/controller tests cover valid and rejected handshakes, missing users, authorized room join, missing disaster/room rejection, leave, room-scoped emit, no emit on persistence failure, and regular HTTP route behavior. Frontend tests cover URL derivation, API history request, reconnect/rejoin, duplicate event suppression, paginated polling, cleanup, and join rejection.
+- Validation: focused backend realtime tests passed; full backend regression passed (87 tests across 8 suites); backend build/lint passed. Full frontend regression passed (8 tests across 2 suites); frontend type-check/lint passed; changed files passed Prettier and `git diff --check`.
+- Live integration: against local MySQL and Socket.IO on port 5001, missing identity handshake was rejected; `U_ID=1` joined existing `DI_ID=5` room; `DI_ID=4` without a chat room was rejected; HTTP POST returned 201, the same message arrived only to the client joined to `DI_ID=5`, and history GET returned the saved row. A marked Stage 6 message remains in the existing `disaster_chat` table for review.
+- Database impact: no schema/table/type change. Live validation inserted two clearly marked Stage 6 test message rows using the existing room and user IDs (`DC_ID=2` from the first request probe and `DC_ID=3` from the verified round trip); both remain for review. Tests otherwise used mocked DB operations.
+- Git impact: stayed on `tharidi`; no commit or push.
 
 ### Stage 7 - Emergency Announcements: Do This in Order
 

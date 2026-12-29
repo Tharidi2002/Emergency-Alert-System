@@ -1,0 +1,202 @@
+import { createServer } from 'node:http';
+import { Server, type Socket } from 'socket.io';
+import type { RowDataPacket } from 'mysql2/promise';
+import { executeDatabaseQuery } from '../src/config/db';
+import {
+  attachCommunicationSocket,
+  closeCommunicationSocket,
+  publishChatMessage,
+} from '../src/modules/communication/communication.socket';
+import { env } from '../src/config/env';
+import type { ChatMessageResponse } from '../src/modules/communication/communication.types';
+
+jest.mock('../src/config/db', () => ({
+  ...jest.requireActual('../src/config/db'),
+  executeDatabaseQuery: jest.fn(),
+}));
+
+jest.mock('socket.io', () => ({
+  Server: jest.fn().mockImplementation(() => ({
+    use: jest.fn(),
+    on: jest.fn(),
+    to: jest.fn(() => ({ emit: jest.fn() })),
+    close: jest.fn((callback: () => void) => callback()),
+  })),
+}));
+
+const mockExecuteDatabaseQuery = jest.mocked(executeDatabaseQuery);
+const mockServerConstructor = jest.mocked(Server);
+const originalNodeEnv = env.NODE_ENV;
+
+interface FakeIoServer {
+  use: jest.Mock;
+  on: jest.Mock;
+  to: jest.Mock;
+  close: jest.Mock;
+}
+
+interface FakeSocketCallbacks {
+  [event: string]: (payload: unknown, acknowledge?: (result: unknown) => void) => void;
+}
+
+function createDbRow(values: Record<string, string | number | Date | null>): RowDataPacket {
+  return { constructor: { name: 'RowDataPacket' }, ...values };
+}
+
+function createFakeSocket(): { socket: Socket; callbacks: FakeSocketCallbacks } {
+  const callbacks: FakeSocketCallbacks = {};
+  const socket = {
+    handshake: { auth: { devUserId: 7 } },
+    data: {},
+    on: jest.fn((event: string, callback: FakeSocketCallbacks[string]) => {
+      callbacks[event] = callback;
+    }),
+    join: jest.fn().mockResolvedValue(undefined),
+    leave: jest.fn().mockResolvedValue(undefined),
+    emit: jest.fn(),
+  };
+  return { socket: socket as unknown as Socket, callbacks };
+}
+
+function getFakeIo(): FakeIoServer {
+  return mockServerConstructor.mock.results[0].value as unknown as FakeIoServer;
+}
+
+function getAuthenticationMiddleware(
+  fakeIo: FakeIoServer,
+): (socket: Socket, next: (error?: Error) => void) => void {
+  return fakeIo.use.mock.calls[0][0] as (socket: Socket, next: (error?: Error) => void) => void;
+}
+
+function getConnectionHandler(fakeIo: FakeIoServer): (socket: Socket) => void {
+  return fakeIo.on.mock.calls[0][1] as (socket: Socket) => void;
+}
+
+describe('M08 Socket.IO communication server', () => {
+  afterEach(() => {
+    closeCommunicationSocket(() => undefined);
+    mockExecuteDatabaseQuery.mockReset();
+    mockServerConstructor.mockClear();
+    env.NODE_ENV = originalNodeEnv;
+  });
+
+  it('authenticates a development socket identity against the users table', async () => {
+    env.NODE_ENV = 'development';
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([createDbRow({ U_ID: 7 })]);
+    const httpServer = createServer();
+    attachCommunicationSocket(httpServer);
+    const fakeIo = getFakeIo();
+    const next = jest.fn();
+    const { socket } = createFakeSocket();
+
+    getAuthenticationMiddleware(fakeIo)(socket, next);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(mockExecuteDatabaseQuery).toHaveBeenCalledWith(
+      'SELECT U_ID FROM users WHERE U_ID = ? LIMIT 1',
+      [7],
+    );
+    expect(socket.data.userId).toBe(7);
+    expect(next).toHaveBeenCalledWith();
+  });
+
+  it('rejects socket connections when development identity is missing or disabled', async () => {
+    env.NODE_ENV = 'production';
+    const httpServer = createServer();
+    attachCommunicationSocket(httpServer);
+    const next = jest.fn();
+    const { socket } = createFakeSocket();
+
+    getAuthenticationMiddleware(getFakeIo())(socket, next);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(next).toHaveBeenCalledWith(new Error('Unauthorized'));
+    expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
+  });
+
+  it('rejects a development identity that does not belong to an existing user', async () => {
+    env.NODE_ENV = 'development';
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
+    attachCommunicationSocket(createServer());
+    const next = jest.fn();
+    const { socket } = createFakeSocket();
+
+    getAuthenticationMiddleware(getFakeIo())(socket, next);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(next).toHaveBeenCalledWith(new Error('Unauthorized'));
+  });
+
+  it('joins only a room backed by the requested existing disaster', async () => {
+    env.NODE_ENV = 'development';
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createDbRow({ DI_ID: 5 })])
+      .mockResolvedValueOnce([
+        createDbRow({
+          DCI_ID: 10,
+          DI_ID: 5,
+          StartedAt: new Date('2026-01-01T10:00:00.000Z'),
+          EndedAt: null,
+        }),
+      ]);
+    attachCommunicationSocket(createServer());
+    const { socket, callbacks } = createFakeSocket();
+    getConnectionHandler(getFakeIo())(socket);
+    const acknowledge = jest.fn();
+
+    const completed = new Promise<unknown>((resolve) => {
+      callbacks['chat:join']({ diId: 5 }, resolve);
+    });
+
+    await expect(completed).resolves.toEqual({ ok: true });
+    expect(socket.join).toHaveBeenCalledWith('disaster:5');
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('rejects joining a nonexistent disaster and does not join any room', async () => {
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
+    attachCommunicationSocket(createServer());
+    const { socket, callbacks } = createFakeSocket();
+    getConnectionHandler(getFakeIo())(socket);
+
+    const completed = new Promise<unknown>((resolve) => {
+      callbacks['chat:join']({ diId: 999 }, resolve);
+    });
+
+    await expect(completed).resolves.toEqual({
+      ok: false,
+      error: 'Unable to join this disaster chat room.',
+    });
+    expect(socket.join).not.toHaveBeenCalled();
+  });
+
+  it('leaves only the room derived from a validated disaster ID', async () => {
+    attachCommunicationSocket(createServer());
+    const { socket, callbacks } = createFakeSocket();
+    getConnectionHandler(getFakeIo())(socket);
+
+    const completed = new Promise<unknown>((resolve) => {
+      callbacks['chat:leave']({ diId: 5 }, resolve);
+    });
+
+    await expect(completed).resolves.toEqual({ ok: true });
+    expect(socket.leave).toHaveBeenCalledWith('disaster:5');
+  });
+
+  it('publishes the accepted HTTP message only to its disaster room', () => {
+    attachCommunicationSocket(createServer());
+    const fakeIo = getFakeIo();
+    const message: ChatMessageResponse = {
+      dcId: 71,
+      dciId: 10,
+      sentBy: 7,
+      sentAt: '2026-01-01T10:01:00.000Z',
+      message: 'Test',
+    };
+
+    publishChatMessage(5, message);
+
+    expect(fakeIo.to).toHaveBeenCalledWith('disaster:5');
+    expect(fakeIo.to.mock.results[0].value.emit).toHaveBeenCalledWith('chat:new-message', message);
+  });
+});

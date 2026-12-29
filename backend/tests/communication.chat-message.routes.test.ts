@@ -6,6 +6,7 @@ import {
   readDisasterChatHistory,
   sendDisasterChatMessage,
 } from '../src/modules/communication/communication.service';
+import { publishChatMessage } from '../src/modules/communication/communication.socket';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -18,8 +19,13 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   sendDisasterChatMessage: jest.fn(),
 }));
 
+jest.mock('../src/modules/communication/communication.socket', () => ({
+  publishChatMessage: jest.fn(),
+}));
+
 const mockSendDisasterChatMessage = jest.mocked(sendDisasterChatMessage);
 const mockReadDisasterChatHistory = jest.mocked(readDisasterChatHistory);
+const mockPublishChatMessage = jest.mocked(publishChatMessage);
 const originalNodeEnv = env.NODE_ENV;
 
 const sentMessage = {
@@ -59,6 +65,20 @@ describe('M08 chat message HTTP routes', () => {
     expect(response.status).toBe(201);
     expect(response.body).toEqual(sentMessage);
     expect(mockSendDisasterChatMessage).toHaveBeenCalledWith('27', 8, 'Hello responders.');
+    expect(mockPublishChatMessage).toHaveBeenCalledWith('27', sentMessage);
+  });
+
+  it('does not publish an event when message persistence fails', async () => {
+    mockSendDisasterChatMessage.mockRejectedValueOnce(new Error('database operation failed'));
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/disasters/27/chat/messages')
+      .set('X-Dev-User-Id', '8')
+      .send({ message: 'Hello responders.' });
+
+    expect(response.status).toBe(500);
+    expect(mockPublishChatMessage).not.toHaveBeenCalled();
   });
 
   it('requires the development identity header', async () => {

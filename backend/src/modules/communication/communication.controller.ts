@@ -5,6 +5,7 @@ import {
   readDisasterChatRoom,
   sendDisasterChatMessage,
 } from './communication.service';
+import { publishChatMessage } from './communication.socket';
 import { parsePositiveId } from './communication.validation';
 
 // Keep unfinished endpoints explicit instead of returning success-shaped placeholders.
@@ -60,6 +61,7 @@ export async function postDisasterChatMessage(
       senderId,
       request.body?.message,
     );
+    publishChatMessage(request.params.diId, message);
     response.status(201).json(message);
   } catch (error) {
     next(error);

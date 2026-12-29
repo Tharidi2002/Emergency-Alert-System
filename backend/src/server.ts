@@ -1,18 +1,27 @@
+import { createServer } from 'node:http';
 import { app } from './app';
 import { closeDatabase } from './config/db';
 import { env } from './config/env';
+import {
+  attachCommunicationSocket,
+  closeCommunicationSocket,
+} from './modules/communication/communication.socket';
 
-const server = app.listen(env.PORT, () => {
+const server = createServer(app);
+attachCommunicationSocket(server);
+server.listen(env.PORT, () => {
   console.log(`DMEAS API listening on port ${env.PORT}`);
 });
 
-function shutdown(): void {
-  server.close((error) => {
-    if (error) {
-      console.error('Failed to close the HTTP server cleanly.', error);
-      process.exitCode = 1;
-    }
+let isShuttingDown = false;
 
+function shutdown(): void {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+
+  closeCommunicationSocket(() => {
     void closeDatabase().catch((databaseError: unknown) => {
       console.error('Failed to close the MySQL pool cleanly.', databaseError);
       process.exitCode = 1;
