@@ -13,10 +13,7 @@ import type {
   NotificationEvent,
   NotificationResponse,
 } from './communication.types';
-import {
-  CommunicationReferenceNotFoundError,
-  parsePositiveId,
-} from './communication.validation';
+import { CommunicationReferenceNotFoundError, parsePositiveId } from './communication.validation';
 
 export type DatabaseId = number | string;
 export type DatabaseDateTime = Date | string;
@@ -302,4 +299,47 @@ export async function closeChatRoom(chatRoomId: unknown): Promise<ChatRoomRespon
     throw new CommunicationRepositoryError();
   }
   return closedRoom;
+}
+
+export async function insertChatMessage(
+  chatRoomId: unknown,
+  senderId: unknown,
+  message: string,
+): Promise<ChatMessageResponse> {
+  const roomId = parsePositiveId(chatRoomId);
+  const userId = parsePositiveId(senderId);
+  const insertResult = await queryCommunicationDatabase<mysql.ResultSetHeader>(
+    'INSERT INTO disaster_chat (DCI_ID, SentBy, Message) VALUES (?, ?, ?)',
+    [roomId, userId, message],
+  );
+  const messageId = mapDatabaseId(insertResult.insertId);
+  if (messageId < 1) {
+    throw new CommunicationRepositoryError();
+  }
+
+  const rows = await queryCommunicationDatabase<MysqlRow<ChatMessageRow>[]>(
+    'SELECT DC_ID, DCI_ID, SentBy, SentAt, Message FROM disaster_chat WHERE DC_ID = ? LIMIT 1',
+    [messageId],
+  );
+  if (!rows[0]) {
+    throw new CommunicationRepositoryError();
+  }
+  return mapChatMessageRow(rows[0]);
+}
+
+export async function findChatMessagesAfterCursor(
+  chatRoomId: unknown,
+  cursor: number,
+  limit: number,
+): Promise<ChatMessageResponse[]> {
+  const roomId = parsePositiveId(chatRoomId);
+  if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new CommunicationRepositoryError();
+  }
+
+  const rows = await queryCommunicationDatabase<MysqlRow<ChatMessageRow>[]>(
+    'SELECT DC_ID, DCI_ID, SentBy, SentAt, Message FROM disaster_chat WHERE DCI_ID = ? AND DC_ID > ? ORDER BY SentAt ASC, DC_ID ASC LIMIT ?',
+    [roomId, cursor, limit],
+  );
+  return rows.map(mapChatMessageRow);
 }

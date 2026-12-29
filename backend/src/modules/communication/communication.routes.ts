@@ -1,15 +1,24 @@
 import { Router } from 'express';
 import {
   communicationNotImplemented,
+  getDisasterChatHistory,
   getDisasterChatRoom,
+  postDisasterChatMessage,
 } from './communication.controller';
 
 const communicationRouter = Router();
 
-// Keep future M08 endpoints registered while their feature stages implement behavior.
+// This router is mounted under /api/m08 in the main API router.
+
+// Room reads are side-effect free; the first valid message creates a room when needed.
 communicationRouter.get('/disasters/:diId/chat', getDisasterChatRoom);
-communicationRouter.post('/disasters/:diId/chat/messages', communicationNotImplemented);
-communicationRouter.get('/disasters/:diId/chat/messages', communicationNotImplemented);
+
+// Messages belong to a disaster's room. The POST handler validates the sender and message;
+// the GET handler returns oldest-first history with optional limit/cursor pagination.
+communicationRouter.post('/disasters/:diId/chat/messages', postDisasterChatMessage);
+communicationRouter.get('/disasters/:diId/chat/messages', getDisasterChatHistory);
+
+// These routes are reserved for later M08 stages and return 501 until implemented.
 communicationRouter.post('/announcements', communicationNotImplemented);
 communicationRouter.get('/announcements', communicationNotImplemented);
 communicationRouter.post('/announcements/:anId/read', communicationNotImplemented);

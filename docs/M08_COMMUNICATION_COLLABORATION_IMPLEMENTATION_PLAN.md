@@ -46,12 +46,12 @@ The following tables are owned or directly consumed by M08.
 
 Table: `disaster_chat_info`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `DCI_ID` | bigint, auto_increment | Primary | Chat room ID |
-| `DI_ID` | bigint | Unique, foreign key | Disaster linked to this room |
-| `StartedAt` | datetime |  | Room start time |
-| `EndedAt` | datetime, nullable |  | Room end time |
+| Column      | Type                   | Key                 | Purpose                      |
+| ----------- | ---------------------- | ------------------- | ---------------------------- |
+| `DCI_ID`    | bigint, auto_increment | Primary             | Chat room ID                 |
+| `DI_ID`     | bigint                 | Unique, foreign key | Disaster linked to this room |
+| `StartedAt` | datetime               |                     | Room start time              |
+| `EndedAt`   | datetime, nullable     |                     | Room end time                |
 
 Relationship:
 
@@ -67,13 +67,13 @@ Expected behavior:
 
 Table: `disaster_chat`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `DC_ID` | bigint, auto_increment | Primary | Message ID |
-| `DCI_ID` | bigint | Foreign key | Chat room |
-| `SentBy` | bigint | Foreign key | Sender |
-| `SentAt` | datetime |  | Send time |
-| `Message` | text |  | Message content |
+| Column    | Type                   | Key         | Purpose         |
+| --------- | ---------------------- | ----------- | --------------- |
+| `DC_ID`   | bigint, auto_increment | Primary     | Message ID      |
+| `DCI_ID`  | bigint                 | Foreign key | Chat room       |
+| `SentBy`  | bigint                 | Foreign key | Sender          |
+| `SentAt`  | datetime               |             | Send time       |
+| `Message` | text                   |             | Message content |
 
 Relationships:
 
@@ -86,15 +86,15 @@ The chat table has no file, reply, edit, deletion, or read-receipt fields.
 
 Table: `announcement`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `AN_ID` | bigint, auto_increment | Primary | Announcement ID |
-| `CreatedBy` | bigint | Foreign key | Announcement creator |
-| `CreatedAt` | datetime |  | Creation time |
-| `Title` | varchar(150), nullable |  | Announcement title |
-| `Message` | text |  | Announcement content |
-| `IsActive` | tinyint |  | Active/deactivated status |
-| `ExpiresAt` | datetime, nullable |  | Expiration time |
+| Column      | Type                   | Key         | Purpose                   |
+| ----------- | ---------------------- | ----------- | ------------------------- |
+| `AN_ID`     | bigint, auto_increment | Primary     | Announcement ID           |
+| `CreatedBy` | bigint                 | Foreign key | Announcement creator      |
+| `CreatedAt` | datetime               |             | Creation time             |
+| `Title`     | varchar(150), nullable |             | Announcement title        |
+| `Message`   | text                   |             | Announcement content      |
+| `IsActive`  | tinyint                |             | Active/deactivated status |
+| `ExpiresAt` | datetime, nullable     |             | Expiration time           |
 
 Relationship:
 
@@ -106,11 +106,11 @@ M08 must deactivate announcements by setting `IsActive = 0`; it must not physica
 
 Table: `announcement_reads`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `AN_ID` | bigint | Composite primary and foreign key | Announcement |
-| `U_ID` | bigint | Composite primary and foreign key | Reader |
-| `ReadAt` | datetime |  | Read time |
+| Column   | Type     | Key                               | Purpose      |
+| -------- | -------- | --------------------------------- | ------------ |
+| `AN_ID`  | bigint   | Composite primary and foreign key | Announcement |
+| `U_ID`   | bigint   | Composite primary and foreign key | Reader       |
+| `ReadAt` | datetime |                                   | Read time    |
 
 Relationships:
 
@@ -123,16 +123,16 @@ The composite primary key ensures that each user has at most one read record per
 
 Table: `notifications`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `NF_ID` | bigint, auto_increment | Primary | Notification ID |
-| `CreatedBy` | bigint | Foreign key | Notification creator |
-| `CreatedAt` | datetime |  | Creation time |
-| `Message` | text |  | Notification content |
-| `Event` | enum |  | Notification event type |
-| `AN_ID` | bigint, nullable | Foreign key | Announcement reference |
-| `DI_ID` | bigint, nullable | Foreign key | Disaster reference |
-| `IN_ID` | bigint, nullable | Foreign key | Incident reference |
+| Column      | Type                   | Key         | Purpose                 |
+| ----------- | ---------------------- | ----------- | ----------------------- |
+| `NF_ID`     | bigint, auto_increment | Primary     | Notification ID         |
+| `CreatedBy` | bigint                 | Foreign key | Notification creator    |
+| `CreatedAt` | datetime               |             | Creation time           |
+| `Message`   | text                   |             | Notification content    |
+| `Event`     | enum                   |             | Notification event type |
+| `AN_ID`     | bigint, nullable       | Foreign key | Announcement reference  |
+| `DI_ID`     | bigint, nullable       | Foreign key | Disaster reference      |
+| `IN_ID`     | bigint, nullable       | Foreign key | Incident reference      |
 
 Relationships:
 
@@ -156,10 +156,10 @@ Allowed `Event` values:
 
 Table: `notification_user_types`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `NF_ID` | bigint | Primary and foreign key | Notification |
-| `UserType` | enum | Primary | Target audience |
+| Column     | Type   | Key                     | Purpose         |
+| ---------- | ------ | ----------------------- | --------------- |
+| `NF_ID`    | bigint | Primary and foreign key | Notification    |
+| `UserType` | enum   | Primary                 | Target audience |
 
 Allowed `UserType` values:
 
@@ -177,15 +177,15 @@ Relationship:
 
 Table: `user_devices`
 
-| Column | Type | Key | Purpose |
-|---|---|---|---|
-| `UD_ID` | bigint, auto_increment | Primary | Device record ID |
-| `U_ID` | bigint | Foreign key | User |
-| `DeviceToken` | varchar(512) | Unique | Push/device token |
-| `Platform` | enum |  | Device platform |
-| `IsActive` | tinyint |  | Active/deactivated status |
-| `CreatedAt` | datetime |  | Registration time |
-| `LastSeenAt` | datetime |  | Last activity time |
+| Column        | Type                   | Key         | Purpose                   |
+| ------------- | ---------------------- | ----------- | ------------------------- |
+| `UD_ID`       | bigint, auto_increment | Primary     | Device record ID          |
+| `U_ID`        | bigint                 | Foreign key | User                      |
+| `DeviceToken` | varchar(512)           | Unique      | Push/device token         |
+| `Platform`    | enum                   |             | Device platform           |
+| `IsActive`    | tinyint                |             | Active/deactivated status |
+| `CreatedAt`   | datetime               |             | Registration time         |
+| `LastSeenAt`  | datetime               |             | Last activity time        |
 
 Allowed `Platform` values:
 
@@ -285,25 +285,25 @@ Responsibility boundaries:
 
 ### 6.1 Backend File-Level Responsibilities
 
-| File/area | Responsibility | Database access |
-|---|---|---|
-| `chat/chat.repository.ts` | Execute chat room and message SQL; map `disaster_chat_info` and `disaster_chat` rows | Read/write M08 chat tables |
-| `chat/chat.service.ts` | Validate room state, sender, message content, and chat notifications | Calls repository only |
-| `chat/chat.controller.ts` | Read HTTP parameters/body, call chat service, return JSON | No direct SQL |
-| `chat/chat.routes.ts` | Register chat endpoints under `/api/m08` | No direct SQL |
-| `announcements/announcement.repository.ts` | Execute announcement and read-receipt SQL | Read/write announcement tables |
-| `announcements/announcement.service.ts` | Validate announcement lifecycle and unread logic | Calls repository only |
-| `announcements/announcement.controller.ts` | Handle announcement HTTP requests | No direct SQL |
-| `announcements/announcement.routes.ts` | Register announcement endpoints | No direct SQL |
-| `notifications/notification.repository.ts` | Execute notification and audience SQL | Read/write notification tables |
-| `notifications/notification.service.ts` | Apply event/audience rules and transaction coordination | Calls repository only |
-| `notifications/notification.controller.ts` | Handle notification HTTP requests | No direct SQL |
-| `notifications/notification.routes.ts` | Register notification endpoints | No direct SQL |
-| `devices/device.repository.ts` | Register, reactivate, and deactivate device records | Read/write `user_devices` |
-| `devices/device.service.ts` | Validate user/platform/token and device state | Calls repository only |
-| `devices/device.controller.ts` | Handle device registration/deactivation HTTP requests | No direct SQL |
-| `devices/device.routes.ts` | Register device endpoints | No direct SQL |
-| `communication.types.ts` | Shared M08 enums, DTO types, and service error types | No direct SQL |
+| File/area                                  | Responsibility                                                                       | Database access                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------ |
+| `chat/chat.repository.ts`                  | Execute chat room and message SQL; map `disaster_chat_info` and `disaster_chat` rows | Read/write M08 chat tables     |
+| `chat/chat.service.ts`                     | Validate room state, sender, message content, and chat notifications                 | Calls repository only          |
+| `chat/chat.controller.ts`                  | Read HTTP parameters/body, call chat service, return JSON                            | No direct SQL                  |
+| `chat/chat.routes.ts`                      | Register chat endpoints under `/api/m08`                                             | No direct SQL                  |
+| `announcements/announcement.repository.ts` | Execute announcement and read-receipt SQL                                            | Read/write announcement tables |
+| `announcements/announcement.service.ts`    | Validate announcement lifecycle and unread logic                                     | Calls repository only          |
+| `announcements/announcement.controller.ts` | Handle announcement HTTP requests                                                    | No direct SQL                  |
+| `announcements/announcement.routes.ts`     | Register announcement endpoints                                                      | No direct SQL                  |
+| `notifications/notification.repository.ts` | Execute notification and audience SQL                                                | Read/write notification tables |
+| `notifications/notification.service.ts`    | Apply event/audience rules and transaction coordination                              | Calls repository only          |
+| `notifications/notification.controller.ts` | Handle notification HTTP requests                                                    | No direct SQL                  |
+| `notifications/notification.routes.ts`     | Register notification endpoints                                                      | No direct SQL                  |
+| `devices/device.repository.ts`             | Register, reactivate, and deactivate device records                                  | Read/write `user_devices`      |
+| `devices/device.service.ts`                | Validate user/platform/token and device state                                        | Calls repository only          |
+| `devices/device.controller.ts`             | Handle device registration/deactivation HTTP requests                                | No direct SQL                  |
+| `devices/device.routes.ts`                 | Register device endpoints                                                            | No direct SQL                  |
+| `communication.types.ts`                   | Shared M08 enums, DTO types, and service error types                                 | No direct SQL                  |
 
 Each repository must separate SQL from service logic. Controllers must not execute SQL or contain database transactions.
 
@@ -363,13 +363,13 @@ Pagination must be implemented consistently with `limit` and `cursor` or `page`/
 
 The request DTOs must use the following rules:
 
-| DTO | Required fields | Optional fields | Validation |
-|---|---|---|---|
-| Create chat message | `diId`, `message` |  | `diId` positive integer; message trimmed and non-empty; maximum length defined before implementation |
-| Create announcement | `title`, `message` | `expiresAt` | Title maximum 150 characters; message non-empty; expiration must be future if accepted |
-| Mark announcement read | `anId` |  | `anId` positive integer; authenticated user ID comes from trusted auth context |
-| Create notification | `message`, `event`, `audiences` | `anId`, `diId`, `inId` | Event and audience values must exactly match database enums |
-| Register device | `deviceToken`, `platform` |  | Token non-empty; exact platform enum; token must not be returned/logged |
+| DTO                    | Required fields                 | Optional fields        | Validation                                                                                           |
+| ---------------------- | ------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| Create chat message    | `diId`, `message`               |                        | `diId` positive integer; message trimmed and non-empty; maximum length defined before implementation |
+| Create announcement    | `title`, `message`              | `expiresAt`            | Title maximum 150 characters; message non-empty; expiration must be future if accepted               |
+| Mark announcement read | `anId`                          |                        | `anId` positive integer; authenticated user ID comes from trusted auth context                       |
+| Create notification    | `message`, `event`, `audiences` | `anId`, `diId`, `inId` | Event and audience values must exactly match database enums                                          |
+| Register device        | `deviceToken`, `platform`       |                        | Token non-empty; exact platform enum; token must not be returned/logged                              |
 
 The authenticated user ID must not be accepted as a trusted client field for chat, announcement, read, or device operations. The backend must obtain it from the authenticated identity context.
 
@@ -1244,21 +1244,41 @@ This section turns the 15 stage summaries above into the actual implementation s
 ### Stage 5 - Chat Message Send and History: Do This in Order
 
 1. Implement active-room lookup using `disaster_chat_info.DCI_ID`, `DI_ID`, and `EndedAt`.
-2. Implement sender existence check using `users.U_ID`; obtain sender ID from the trusted request identity.
-3. Normalize message content by trimming whitespace; reject empty content and define one documented maximum character count.
+2. Verify sender existence using `users.U_ID`. Until the authentication module supplies a trusted request identity, allow `X-Dev-User-Id` only when `NODE_ENV=development`; reject it in every other environment. Never trust `SentBy` from the request body.
+3. Normalize message content by trimming whitespace; reject empty content and enforce a maximum of 2,000 Unicode code points.
 4. Insert only `DCI_ID`, `SentBy`, and `Message` into `disaster_chat`; allow `DC_ID` auto-generation and `SentAt` default.
 5. Return the inserted row by its generated `DC_ID`; include only message DTO fields.
 6. Implement history query selecting `DC_ID`, `DCI_ID`, `SentBy`, `SentAt`, and `Message`; optionally join `user_info` only for `U_ID`, `F_Name`, `M_Name`, `L_Name`, and `UserType`.
-7. Order deterministically by `SentAt`, then `DC_ID`; implement the agreed cursor/limit scheme and cap the maximum limit.
+7. Order deterministically by `SentAt`, then `DC_ID`; use primary-key cursor pagination (`DC_ID > cursor`), default `limit=20`, maximum `limit=100`, and return `limit + 1` rows internally to compute `hasMore`.
 8. Reject messages for closed rooms. Do not implement chat attachments, edit/delete, or message read receipts.
+
+**Stage 5 API contract**
+
+- `POST /api/m08/disasters/:diId/chat/messages`, JSON body `{ "message": "..." }`, development-only header `X-Dev-User-Id: <existing U_ID>`, success `201` with one `ChatMessageResponse`.
+- `GET /api/m08/disasters/:diId/chat/messages?limit=20&cursor=<DC_ID>`, same development-only identity header, success `200` with `{ "items": [...], "pagination": { "nextCursor": number | null, "hasMore": boolean } }`.
+- `cursor` is the last returned `DC_ID`; omit it on the first request. If `hasMore` is true, use `nextCursor` for the next request.
+- The temporary development header is not authentication. Both message endpoints reject requests unless the backend runs with `NODE_ENV=development`. Production authentication must be integrated when the security module is ready.
 
 **Stage 5 tests and gate**
 
-- Create `backend/tests/communication/chat-message.test.ts`.
-- Test valid insert, trimmed message, whitespace-only rejection, max length boundary, too-long message, missing user, missing room, closed room, chronological tie-break ordering, and cursor pagination.
+- Add `backend/tests/communication.chat-message.test.ts` and `backend/tests/communication.chat-message.routes.test.ts` under the existing flat `backend/tests/` folder.
+- Test valid insert, trimmed message, whitespace-only rejection, max length boundary, too-long message, non-string content, missing sender/reader/disaster/room, closed room, chronological tie-break ordering, cursor pagination, invalid limits/cursors, required dev identity, production rejection, and client-supplied `SentBy` being ignored.
 - Assert all user-controlled values use SQL bind parameters.
-- Run `cd backend; npx jest tests/communication/chat-message.test.ts --runInBand`.
+- Run `cd backend; npx jest tests/communication.chat-message.test.ts tests/communication.chat-message.routes.test.ts tests/communication.routes.test.ts --runInBand`.
 - Pass only when one valid message maps to one row and all failures occur before insert.
+
+**Stage 5 execution record**
+
+- Status: complete for the current stage contract.
+- Implementation: `POST /api/m08/disasters/:diId/chat/messages` validates and trims message content, verifies the sender in `users.U_ID`, uses Stage 4 get-or-create room behavior for the first valid message, rejects closed rooms, inserts only `DCI_ID`, `SentBy`, and `Message`, then reads the generated row by `DC_ID`. `SentAt` remains database-generated.
+- History: `GET /api/m08/disasters/:diId/chat/messages` validates the reader and room, returns messages ordered by `SentAt ASC, DC_ID ASC`, and supports a `DC_ID` cursor with default limit 20 and maximum 100.
+- Message length: 1 to 2,000 Unicode code points after trimming.
+- Identity: because the existing backend has no authentication middleware, `X-Dev-User-Id` is accepted only when `NODE_ENV=development`; both message routes reject other environments with 401. This is a local testing shim, not production authentication; Stage 15 must replace it with the trusted auth context before production use.
+- Tests: `backend/tests/communication.chat-message.test.ts` and `backend/tests/communication.chat-message.routes.test.ts`; focused chat-message and route tests passed (31 tests across 3 suites).
+- Regression/quality: full backend suite passed (79 tests across 7 suites); backend build and lint passed; Prettier and `git diff --check` passed.
+- Runtime verification: local API history GET returned 200; whitespace-only message returned 400; missing development identity returned 401; missing sender returned 404; valid Postman-equivalent POST returned 201 and subsequent GET returned the inserted message.
+- Database impact: no schema/table/type change. Runtime verification inserted one clearly labeled test message using the existing room `DCI_ID=1` and existing `U_ID=1`; the database generated `DC_ID=1` and `SentAt`. This test row remains for inspection. Other feature tests used mocked DB calls.
+- Git impact: stayed on `tharidi`; no commit or push.
 
 ### Stage 6 - Chat Realtime Delivery: Do This in Order
 
@@ -1426,7 +1446,7 @@ This section turns the 15 stage summaries above into the actual implementation s
 ### Stage 15 - Authorization Integration and Final Verification: Do This in Order
 
 1. Identify the actual trusted authenticated-user request context and its exact shape.
-2. Replace any local mock identity with that context. Mock identity is allowed only in isolated unit tests.
+2. Replace the Stage 5 development-only `X-Dev-User-Id` header with that context and remove the development header support. Mock identity is allowed only in isolated unit tests.
 3. Protect all M08 writes and user-targeted reads with authentication.
 4. Enforce role checks for announcement creation/deactivation and notification audience administration according to an approved policy.
 5. Enforce ownership for device deactivation and prevent sender impersonation.
@@ -1451,13 +1471,13 @@ This matrix defines the table and column usage for every M08 operation. No M08 q
 
 ### Chat Room Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify disaster | `disasters` | `DI_ID` | None | Read |
-| Find chat room | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `StartedAt`, `EndedAt` | None | Read |
-| Create chat room | `disaster_chat_info` | `DI_ID` first | `DI_ID`, `StartedAt`, `EndedAt` | Insert |
-| Close chat room | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt` | `EndedAt` | Update |
-| Find active room | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt` | None | Read |
+| Operation        | Tables               | Selected/validated columns                | Write columns                   | Write type |
+| ---------------- | -------------------- | ----------------------------------------- | ------------------------------- | ---------- |
+| Verify disaster  | `disasters`          | `DI_ID`                                   | None                            | Read       |
+| Find chat room   | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `StartedAt`, `EndedAt` | None                            | Read       |
+| Create chat room | `disaster_chat_info` | `DI_ID` first                             | `DI_ID`, `StartedAt`, `EndedAt` | Insert     |
+| Close chat room  | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt`              | `EndedAt`                       | Update     |
+| Find active room | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt`              | None                            | Read       |
 
 Chat room rules:
 
@@ -1469,13 +1489,13 @@ Chat room rules:
 
 ### Chat Message Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify room | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt` | None | Read |
-| Verify sender | `users` | `U_ID` | None | Read |
-| Insert message | `disaster_chat` | `DCI_ID`, `SentBy`, `Message` first | `DCI_ID`, `SentBy`, `Message`, `SentAt` | Insert |
-| Fetch message history | `disaster_chat` | `DC_ID`, `DCI_ID`, `SentBy`, `SentAt`, `Message` | None | Read |
-| Optional sender display | `user_info` | `U_ID`, `F_Name`, `M_Name`, `L_Name`, `UserType` | None | Read |
+| Operation               | Tables               | Selected/validated columns                       | Write columns                           | Write type |
+| ----------------------- | -------------------- | ------------------------------------------------ | --------------------------------------- | ---------- |
+| Verify room             | `disaster_chat_info` | `DCI_ID`, `DI_ID`, `EndedAt`                     | None                                    | Read       |
+| Verify sender           | `users`              | `U_ID`                                           | None                                    | Read       |
+| Insert message          | `disaster_chat`      | `DCI_ID`, `SentBy`, `Message` first              | `DCI_ID`, `SentBy`, `Message`, `SentAt` | Insert     |
+| Fetch message history   | `disaster_chat`      | `DC_ID`, `DCI_ID`, `SentBy`, `SentAt`, `Message` | None                                    | Read       |
+| Optional sender display | `user_info`          | `U_ID`, `F_Name`, `M_Name`, `L_Name`, `UserType` | None                                    | Read       |
 
 Chat message rules:
 
@@ -1486,14 +1506,14 @@ Chat message rules:
 
 ### Announcement Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify creator | `users` | `U_ID` | None | Read |
-| Create announcement | `announcement` | `CreatedBy`, `Title`, `Message`, `ExpiresAt` first | `CreatedBy`, `Title`, `Message`, `IsActive`, `ExpiresAt`, `CreatedAt` | Insert |
-| List active announcements | `announcement` | `AN_ID`, `CreatedBy`, `CreatedAt`, `Title`, `Message`, `IsActive`, `ExpiresAt` | None | Read |
-| Deactivate announcement | `announcement` | `AN_ID`, `CreatedBy`, `IsActive` | `IsActive` | Update |
-| Get one announcement | `announcement` | `AN_ID`, `CreatedBy`, `CreatedAt`, `Title`, `Message`, `IsActive`, `ExpiresAt` | None | Read |
-| Validate announcement reference | `announcement` | `AN_ID`, `IsActive`, `ExpiresAt` | None | Read |
+| Operation                       | Tables         | Selected/validated columns                                                     | Write columns                                                         | Write type |
+| ------------------------------- | -------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ---------- |
+| Verify creator                  | `users`        | `U_ID`                                                                         | None                                                                  | Read       |
+| Create announcement             | `announcement` | `CreatedBy`, `Title`, `Message`, `ExpiresAt` first                             | `CreatedBy`, `Title`, `Message`, `IsActive`, `ExpiresAt`, `CreatedAt` | Insert     |
+| List active announcements       | `announcement` | `AN_ID`, `CreatedBy`, `CreatedAt`, `Title`, `Message`, `IsActive`, `ExpiresAt` | None                                                                  | Read       |
+| Deactivate announcement         | `announcement` | `AN_ID`, `CreatedBy`, `IsActive`                                               | `IsActive`                                                            | Update     |
+| Get one announcement            | `announcement` | `AN_ID`, `CreatedBy`, `CreatedAt`, `Title`, `Message`, `IsActive`, `ExpiresAt` | None                                                                  | Read       |
+| Validate announcement reference | `announcement` | `AN_ID`, `IsActive`, `ExpiresAt`                                               | None                                                                  | Read       |
 
 Announcement rules:
 
@@ -1506,13 +1526,13 @@ Announcement rules:
 
 ### Announcement Read Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify announcement | `announcement` | `AN_ID`, `IsActive`, `ExpiresAt` | None | Read |
-| Verify reader | `users` | `U_ID` | None | Read |
-| Find existing read | `announcement_reads` | `AN_ID`, `U_ID`, `ReadAt` | None | Read |
-| Insert read | `announcement_reads` | `AN_ID`, `U_ID` first | `AN_ID`, `U_ID`, `ReadAt` | Insert |
-| Calculate unread | `announcement`, `announcement_reads` | `announcement.AN_ID`, `announcement_reads.U_ID`, `announcement_reads.ReadAt` | None | Read |
+| Operation           | Tables                               | Selected/validated columns                                                   | Write columns             | Write type |
+| ------------------- | ------------------------------------ | ---------------------------------------------------------------------------- | ------------------------- | ---------- |
+| Verify announcement | `announcement`                       | `AN_ID`, `IsActive`, `ExpiresAt`                                             | None                      | Read       |
+| Verify reader       | `users`                              | `U_ID`                                                                       | None                      | Read       |
+| Find existing read  | `announcement_reads`                 | `AN_ID`, `U_ID`, `ReadAt`                                                    | None                      | Read       |
+| Insert read         | `announcement_reads`                 | `AN_ID`, `U_ID` first                                                        | `AN_ID`, `U_ID`, `ReadAt` | Insert     |
+| Calculate unread    | `announcement`, `announcement_reads` | `announcement.AN_ID`, `announcement_reads.U_ID`, `announcement_reads.ReadAt` | None                      | Read       |
 
 Unread calculation pattern:
 
@@ -1523,16 +1543,16 @@ Unread calculation pattern:
 
 ### Notification Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify creator | `users` | `U_ID` | None | Read |
-| Verify announcement | `announcement` | `AN_ID` | None | Read |
-| Verify disaster | `disasters` | `DI_ID` | None | Read |
-| Verify incident | `incidents` | `IN_ID` | None | Read |
-| Create notification | `notifications` | `CreatedBy`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID` first | `CreatedBy`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID`, `CreatedAt` | Insert |
-| Fetch notifications | `notifications` | `NF_ID`, `CreatedBy`, `CreatedAt`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID` | None | Read |
-| Add audience | `notification_user_types` | `NF_ID`, `UserType` first | `NF_ID`, `UserType` | Insert |
-| List notification audiences | `notification_user_types` | `NF_ID`, `UserType` | None | Read |
+| Operation                   | Tables                    | Selected/validated columns                                                       | Write columns                                                           | Write type |
+| --------------------------- | ------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- |
+| Verify creator              | `users`                   | `U_ID`                                                                           | None                                                                    | Read       |
+| Verify announcement         | `announcement`            | `AN_ID`                                                                          | None                                                                    | Read       |
+| Verify disaster             | `disasters`               | `DI_ID`                                                                          | None                                                                    | Read       |
+| Verify incident             | `incidents`               | `IN_ID`                                                                          | None                                                                    | Read       |
+| Create notification         | `notifications`           | `CreatedBy`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID` first                 | `CreatedBy`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID`, `CreatedAt` | Insert     |
+| Fetch notifications         | `notifications`           | `NF_ID`, `CreatedBy`, `CreatedAt`, `Message`, `Event`, `AN_ID`, `DI_ID`, `IN_ID` | None                                                                    | Read       |
+| Add audience                | `notification_user_types` | `NF_ID`, `UserType` first                                                        | `NF_ID`, `UserType`                                                     | Insert     |
+| List notification audiences | `notification_user_types` | `NF_ID`, `UserType`                                                              | None                                                                    | Read       |
 
 Notification rules:
 
@@ -1544,13 +1564,13 @@ Notification rules:
 
 ### Device Operations
 
-| Operation | Tables | Selected/validated columns | Write columns | Write type |
-|---|---|---|---|---|
-| Verify user | `users` | `U_ID` | None | Read |
-| Find device token | `user_devices` | `UD_ID`, `U_ID`, `DeviceToken`, `Platform`, `IsActive`, `CreatedAt`, `LastSeenAt` | None | Read |
-| Register device | `user_devices` | `U_ID`, `DeviceToken`, `Platform` first | `U_ID`, `DeviceToken`, `Platform`, `IsActive`, `CreatedAt`, `LastSeenAt` | Insert |
-| Reactivate/update seen | `user_devices` | `UD_ID`, `U_ID` | `IsActive`, `LastSeenAt` | Update |
-| Deactivate device | `user_devices` | `UD_ID`, `U_ID` | `IsActive`, `LastSeenAt` | Update |
+| Operation              | Tables         | Selected/validated columns                                                        | Write columns                                                            | Write type |
+| ---------------------- | -------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------- |
+| Verify user            | `users`        | `U_ID`                                                                            | None                                                                     | Read       |
+| Find device token      | `user_devices` | `UD_ID`, `U_ID`, `DeviceToken`, `Platform`, `IsActive`, `CreatedAt`, `LastSeenAt` | None                                                                     | Read       |
+| Register device        | `user_devices` | `U_ID`, `DeviceToken`, `Platform` first                                           | `U_ID`, `DeviceToken`, `Platform`, `IsActive`, `CreatedAt`, `LastSeenAt` | Insert     |
+| Reactivate/update seen | `user_devices` | `UD_ID`, `U_ID`                                                                   | `IsActive`, `LastSeenAt`                                                 | Update     |
+| Deactivate device      | `user_devices` | `UD_ID`, `U_ID`                                                                   | `IsActive`, `LastSeenAt`                                                 | Update     |
 
 Device rules:
 
@@ -1562,16 +1582,16 @@ Device rules:
 
 ## 9C. Transaction Boundaries
 
-| Operation | Transaction |
-|---|---|
-| Chat room creation | One insert in `disaster_chat_info` |
-| Chat room close | One update in `disaster_chat_info` |
+| Operation                      | Transaction                                                                                                                                                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat room creation             | One insert in `disaster_chat_info`                                                                                                                                                                                                                                          |
+| Chat room close                | One update in `disaster_chat_info`                                                                                                                                                                                                                                          |
 | Chat message plus notification | Do not create by default: current notification schema cannot associate a notification with one message or chat room. If the team approves a safe association/targeting contract, insert `disaster_chat`, `notifications`, and `notification_user_types` in one transaction. |
-| Announcement plus notification | If announcements are audience-targeted, insert `announcement`, linked `notifications` (`AN_ID`), and audience rows in one transaction. If announcements are global, create the announcement independently and do not invent audience semantics. |
-| Announcement read | Insert `announcement_reads`; duplicate receipt may be ignored inside a unique-key-safe flow |
-| Notification plus audience | Insert `notifications`, insert all audience rows in one transaction |
-| Device registration | Insert or update `user_devices` in one transaction |
-| Device deactivation | One update in `user_devices` |
+| Announcement plus notification | If announcements are audience-targeted, insert `announcement`, linked `notifications` (`AN_ID`), and audience rows in one transaction. If announcements are global, create the announcement independently and do not invent audience semantics.                             |
+| Announcement read              | Insert `announcement_reads`; duplicate receipt may be ignored inside a unique-key-safe flow                                                                                                                                                                                 |
+| Notification plus audience     | Insert `notifications`, insert all audience rows in one transaction                                                                                                                                                                                                         |
+| Device registration            | Insert or update `user_devices` in one transaction                                                                                                                                                                                                                          |
+| Device deactivation            | One update in `user_devices`                                                                                                                                                                                                                                                |
 
 A transaction must not include writes owned by disaster reporting, dispatch, status, or user management modules.
 
@@ -1579,23 +1599,23 @@ A transaction must not include writes owned by disaster reporting, dispatch, sta
 
 Every stage must have unit tests and integration-contract tests. Unit tests use mocked database boundaries. Integration-contract tests use controlled test/staging data only.
 
-| Stage | Required unit tests | Required integration/contract tests | Database write in test |
-|---|---|---|---|
-| 1. Branch and contract | App route mount, contract DTO validation | Existing route/health behavior | None |
-| 2. Repository foundation | Parameter binding, SQL mock success/failure, transaction commit/rollback | Repository executes against approved test database | Staging/test only |
-| 3. Reference validation | Missing/valid ID branches | All parent reference lookups | None in live DB |
-| 4. Chat room | Existing room, new room, duplicate room, closed room | One room per approved test disaster | Staging/test only |
-| 5. Chat messages | Empty/oversized/safe message; sender; room | Insert and fetch approved test message | Staging/test only |
-| 6. Realtime chat | One event after insert, no event after rollback | Join room and reconnect; receive once | Staging/test chat insert |
-| 7. Announcements | Create, list, expire, deactivate | Create/list/deactivate one approved test row | Staging/test only |
-| 8. Announcement reads | First read, duplicate read, unread count | Composite key and duplicate behavior | Staging/test only |
-| 9. Notifications | Event enum, references, rollback | Notification plus audiences commit atomically | Staging/test only |
-| 10. Notification audiences | Exact role/audience filtering | Civilian, administrator, officer, emergency team, All | None, read only if data exists |
-| 11. Devices | Platform enum, duplicate token, deactivate/reactivate | Unique token behavior with approved test user | Staging/test only |
-| 12. Notification read gap | No data mutation, stable list response | No live notification update | None |
-| 13. Realtime notification | Event success/failure and audience room behavior | Socket receive by matching audience only | Staging/test notification insert |
-| 14. Frontend | Success/loading/empty/error, socket duplicate handling | API and mocked Socket only | None |
-| 15. Auth/final | 401/403/identity binding | Protected route contract | Staging/test only |
+| Stage                      | Required unit tests                                                      | Required integration/contract tests                   | Database write in test           |
+| -------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------- | -------------------------------- |
+| 1. Branch and contract     | App route mount, contract DTO validation                                 | Existing route/health behavior                        | None                             |
+| 2. Repository foundation   | Parameter binding, SQL mock success/failure, transaction commit/rollback | Repository executes against approved test database    | Staging/test only                |
+| 3. Reference validation    | Missing/valid ID branches                                                | All parent reference lookups                          | None in live DB                  |
+| 4. Chat room               | Existing room, new room, duplicate room, closed room                     | One room per approved test disaster                   | Staging/test only                |
+| 5. Chat messages           | Empty/oversized/safe message; sender; room                               | Insert and fetch approved test message                | Staging/test only                |
+| 6. Realtime chat           | One event after insert, no event after rollback                          | Join room and reconnect; receive once                 | Staging/test chat insert         |
+| 7. Announcements           | Create, list, expire, deactivate                                         | Create/list/deactivate one approved test row          | Staging/test only                |
+| 8. Announcement reads      | First read, duplicate read, unread count                                 | Composite key and duplicate behavior                  | Staging/test only                |
+| 9. Notifications           | Event enum, references, rollback                                         | Notification plus audiences commit atomically         | Staging/test only                |
+| 10. Notification audiences | Exact role/audience filtering                                            | Civilian, administrator, officer, emergency team, All | None, read only if data exists   |
+| 11. Devices                | Platform enum, duplicate token, deactivate/reactivate                    | Unique token behavior with approved test user         | Staging/test only                |
+| 12. Notification read gap  | No data mutation, stable list response                                   | No live notification update                           | None                             |
+| 13. Realtime notification  | Event success/failure and audience room behavior                         | Socket receive by matching audience only              | Staging/test notification insert |
+| 14. Frontend               | Success/loading/empty/error, socket duplicate handling                   | API and mocked Socket only                            | None                             |
+| 15. Auth/final             | 401/403/identity binding                                                 | Protected route contract                              | Staging/test only                |
 
 No test may use live database credentials inside Jest or GitHub Actions. A live database test may only execute `SELECT 1 AS ok`.
 

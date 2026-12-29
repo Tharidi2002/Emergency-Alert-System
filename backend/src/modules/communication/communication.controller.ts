@@ -1,9 +1,38 @@
 import type { Request, Response } from 'express';
-import { readDisasterChatRoom } from './communication.service';
+import { env } from '../../config/env';
+import {
+  readDisasterChatHistory,
+  readDisasterChatRoom,
+  sendDisasterChatMessage,
+} from './communication.service';
+import { parsePositiveId } from './communication.validation';
 
 // Keep unfinished endpoints explicit instead of returning success-shaped placeholders.
 export function communicationNotImplemented(_request: Request, response: Response): void {
   response.status(501).json({ error: 'Communication endpoint not implemented' });
+}
+
+class DevelopmentIdentityRequiredError extends Error {
+  readonly statusCode = 401;
+  readonly code = 'DEVELOPMENT_IDENTITY_REQUIRED';
+
+  constructor() {
+    super('A development identity is required for this communication request.');
+    this.name = 'DevelopmentIdentityRequiredError';
+  }
+}
+
+// This temporary identity header is restricted to local development, never production.
+function getDevelopmentUserId(request: Request): number {
+  if (env.NODE_ENV !== 'development') {
+    throw new DevelopmentIdentityRequiredError();
+  }
+
+  const userId = request.get('X-Dev-User-Id');
+  if (!userId) {
+    throw new DevelopmentIdentityRequiredError();
+  }
+  return parsePositiveId(userId);
 }
 
 export async function getDisasterChatRoom(
@@ -14,6 +43,41 @@ export async function getDisasterChatRoom(
   try {
     const room = await readDisasterChatRoom(request.params.diId);
     response.status(200).json(room);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postDisasterChatMessage(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const senderId = getDevelopmentUserId(request);
+    const message = await sendDisasterChatMessage(
+      request.params.diId,
+      senderId,
+      request.body?.message,
+    );
+    response.status(201).json(message);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getDisasterChatHistory(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const readerId = getDevelopmentUserId(request);
+    const history = await readDisasterChatHistory(request.params.diId, readerId, {
+      limit: request.query.limit,
+      cursor: request.query.cursor,
+    });
+    response.status(200).json(history);
   } catch (error) {
     next(error);
   }

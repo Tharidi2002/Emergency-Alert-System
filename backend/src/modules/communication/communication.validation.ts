@@ -18,6 +18,32 @@ export class CommunicationReferenceNotFoundError extends Error {
   }
 }
 
+export const MAX_CHAT_MESSAGE_LENGTH = 2000;
+export const DEFAULT_CHAT_HISTORY_LIMIT = 20;
+export const MAX_CHAT_HISTORY_LIMIT = 100;
+
+export class InvalidChatMessageError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_CHAT_MESSAGE';
+
+  constructor() {
+    super(`Message must contain 1 to ${MAX_CHAT_MESSAGE_LENGTH} characters.`);
+    this.name = 'InvalidChatMessageError';
+  }
+}
+
+export class InvalidChatHistoryQueryError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_CHAT_HISTORY_QUERY';
+
+  constructor() {
+    super(
+      `History limit must be between 1 and ${MAX_CHAT_HISTORY_LIMIT}; cursor must be a positive safe integer.`,
+    );
+    this.name = 'InvalidChatHistoryQueryError';
+  }
+}
+
 // Reject malformed or unsafe IDs before they can become database query parameters.
 export function parsePositiveId(value: unknown): number {
   if (typeof value === 'number') {
@@ -37,6 +63,50 @@ export function parsePositiveId(value: unknown): number {
   }
 
   return parsedValue;
+}
+
+export function normalizeChatMessage(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new InvalidChatMessageError();
+  }
+
+  const message = value.trim();
+  const characterCount = Array.from(message).length;
+  if (characterCount === 0 || characterCount > MAX_CHAT_MESSAGE_LENGTH) {
+    throw new InvalidChatMessageError();
+  }
+
+  return message;
+}
+
+export function parseChatHistoryLimit(value: unknown): number {
+  if (value === undefined) {
+    return DEFAULT_CHAT_HISTORY_LIMIT;
+  }
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
+    throw new InvalidChatHistoryQueryError();
+  }
+
+  const limit = Number(value);
+  if (!Number.isSafeInteger(limit) || limit > MAX_CHAT_HISTORY_LIMIT) {
+    throw new InvalidChatHistoryQueryError();
+  }
+
+  return limit;
+}
+
+export function parseChatHistoryCursor(value: unknown): number {
+  if (value === undefined) {
+    return 0;
+  }
+  try {
+    return parsePositiveId(value);
+  } catch (error) {
+    if (error instanceof InvalidReferenceIdError) {
+      throw new InvalidChatHistoryQueryError();
+    }
+    throw error;
+  }
 }
 
 // Call this only with an identity resolved by trusted backend authentication, not a client body ID.
