@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes';
-import { authRouter } from '../modules/auth/auth.routes';
-import { operationsRouter } from '../modules/operations/operations.routes';
-import { auditRouter } from '../modules/audit/audit.routes';
-import { profileRouter } from '../modules/profile/profile.routes';
-import { accountRouter } from '../modules/account/account.routes';
-import { locationRouter } from '../modules/location/location.routes';
-import { notificationsRouter } from '../modules/notifications/notifications.routes';
+import { authRouter } from '../modules/module07/auth/auth.routes';
+import { operationsRouter } from '../modules/module07/operations/operations.routes';
+import { auditRouter } from '../modules/module07/audit/audit.routes';
+import { profileRouter } from '../modules/module07/profile/profile.routes';
+import { accountRouter } from '../modules/module07/account/account.routes';
+import { locationRouter } from '../modules/module05/location/location.routes';
+import { notificationsRouter } from '../modules/module07/notifications/notifications.routes';
 
 const apiRouter = Router();
 

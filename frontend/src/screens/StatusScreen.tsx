@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { getHealth, type HealthResponse } from '../services/api';
+import { getHealth, type HealthResponse } from '../module07/services/api';
 
 type ScreenState =
   | { kind: 'loading' }

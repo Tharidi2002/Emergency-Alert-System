@@ -1,6 +1,6 @@
 import { app } from './app';
 import { closeDatabase } from './config/db';
-import { closeAuditDatabase } from './config/audit-db';
+import { closeAuditDatabase } from './modules/module07/config/audit-db';
 import { env } from './config/env';
 
 const server = app.listen(env.PORT, () => {

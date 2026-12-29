@@ -3,20 +3,22 @@ import './global.css';
 import React, { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import axios from 'axios';
+import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 
-import LoginScreen from './src/screens/LoginScreen';
-import RegisterCustomerScreen, { RegisterCustomerData } from './src/screens/RegisterCustomerScreen';
-import PasswordResetScreen from './src/screens/PasswordResetScreen';
-import LocationConsentScreen from './src/screens/LocationConsentScreen';
-import CivilianDashboardScreen from './src/screens/CivilianDashboardScreen';
-import TeamDashboardScreen from './src/screens/TeamDashboardScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
-import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
+import LoginScreen from './src/module07/screens/LoginScreen';
+import RegisterCustomerScreen, { RegisterCustomerData } from './src/module07/screens/RegisterCustomerScreen';
+import PasswordResetScreen from './src/module07/screens/PasswordResetScreen';
+import LocationConsentScreen from './src/module05/screens/LocationConsentScreen';
+import CivilianDashboardScreen from './src/module07/screens/CivilianDashboardScreen';
+import TeamDashboardScreen from './src/module07/screens/TeamDashboardScreen';
+import ResponseTeamLocationsScreen from './src/module05/screens/ResponseTeamLocationsScreen';
+import EmergencyLocationsScreen from './src/module05/screens/EmergencyLocationsScreen';
+import ProfileScreen from './src/module07/screens/ProfileScreen';
+import DeleteAccountScreen from './src/module07/screens/DeleteAccountScreen';
 import {
   clearStoredSession,
   confirmAccountDeletion,
-  getLocationConsent,
   getNotifications,
   getOwnProfile,
   getStoredSession,
@@ -24,16 +26,17 @@ import {
   registerCivilian,
   requestAccountDeletion,
   resetPassword,
-  saveLocationConsent,
   saveSession,
   updateOwnProfile,
   type NotificationItem,
   type PersonalProfile,
   type UserSession,
-} from './src/services/api';
-import { registerForEmergencyNotifications } from './src/services/notifications';
+} from './src/module07/services/api';
+import { getLocationConsent, saveLocationConsent } from './src/module05/services/location';
+import { updateTeamLocation } from './src/module05/services/location';
+import { registerForEmergencyNotifications } from './src/module07/services/notifications';
 
-type Screen = 'login' | 'register' | 'dashboard' | 'password-reset' | 'location' | 'profile' | 'delete-account';
+type Screen = 'login' | 'register' | 'dashboard' | 'password-reset' | 'location' | 'profile' | 'delete-account' | 'response-team-locations' | 'emergency-locations';
 
 export default function App(): React.JSX.Element {
   const [currentScreen, setCurrentScreen] = useState<Screen>('login');
@@ -157,9 +160,41 @@ export default function App(): React.JSX.Element {
     setLoading(true);
     try {
       await saveLocationConsent({ consentGranted, ...location });
+      if (location) {
+        Alert.alert(
+          'Location updated',
+          `${location.source === 'GPS' ? 'Current GPS location' : 'Manual location'} saved:\n${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
+        );
+      }
       await openDashboard();
     } catch (locationError) {
       setError(getErrorMessage(locationError, 'Could not save your location preference.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTeamLocationUpdate = async (): Promise<void> => {
+    setLoading(true);
+    setError('');
+    try {
+      if (!(await Location.hasServicesEnabledAsync())) {
+        throw new Error('Location services are disabled. Enable them in your phone settings and try again.');
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted') throw new Error('Location permission is required to share a team location.');
+      const current = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+        mayShowUserSettingsDialog: true,
+      });
+      await updateTeamLocation({
+        latitude: current.coords.latitude,
+        longitude: current.coords.longitude,
+        accuracyMeters: current.coords.accuracy ?? undefined,
+      });
+      Alert.alert('Location shared', 'Your current team location was sent successfully.');
+    } catch (locationError) {
+      setError(getErrorMessage(locationError, 'Current location is unavailable. Enable phone location services or check the app permission.'));
     } finally {
       setLoading(false);
     }
@@ -231,6 +266,14 @@ export default function App(): React.JSX.Element {
     );
   }
 
+  if (currentScreen === 'response-team-locations') {
+    return <ResponseTeamLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+  }
+
+  if (currentScreen === 'emergency-locations') {
+    return <EmergencyLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+  }
+
   if (currentScreen === 'dashboard' && session) {
     if (session.user.role !== 'Civilian') {
       return (
@@ -238,6 +281,8 @@ export default function App(): React.JSX.Element {
           session={session}
           notifications={notifications}
           onLocation={() => setCurrentScreen('location')}
+          onTeamLocations={() => setCurrentScreen('response-team-locations')}
+          onShareLocation={() => void handleTeamLocationUpdate()}
           onLogout={() => void handleLogout()}
         />
       );
@@ -249,6 +294,7 @@ export default function App(): React.JSX.Element {
         notifications={notifications}
         onProfile={() => setCurrentScreen('profile')}
         onLocation={() => setCurrentScreen('location')}
+        onEmergencyMap={() => setCurrentScreen('emergency-locations')}
         onDelete={handleDelete}
         onLogout={() => void handleLogout()}
       />
