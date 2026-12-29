@@ -59,6 +59,7 @@ export interface AnnouncementReadResponse {
   readAt: string;
 }
 
+// Notification items expose content and audience only; read and delivery state are not tracked.
 export interface NotificationResponse {
   nfId: number;
   createdBy: number;

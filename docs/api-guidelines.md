@@ -17,3 +17,17 @@
 The initial endpoint is `GET /api/health`. It reports API and database
 availability; HTTP 503 indicates the API is running but its configured
 database check failed.
+
+## M08 notification read and delivery state
+
+`GET /api/m08/notifications` returns audience-filtered, cursor-paginated
+notification content. It does not report per-user read state or delivery
+state. The current schema has no notification recipient-user, read timestamp,
+or delivery-status fields, and `notification_user_types` stores only `NF_ID`
+and `UserType`.
+
+Do not add read or delivery fields to the API response, use notification
+foreign-key fields as read markers, or delete notifications to simulate
+reading. Announcement read receipts are a separate feature and do not imply
+notification read tracking. The frontend should label notification read and
+delivery state as "not tracked" until an approved schema contract exists.

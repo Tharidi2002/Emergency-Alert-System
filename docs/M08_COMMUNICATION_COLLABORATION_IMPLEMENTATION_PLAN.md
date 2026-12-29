@@ -1034,6 +1034,17 @@ The existing `notifications` table does not provide:
 
 - M08 does not implement a fake or unsafe notification read contract.
 
+### Stage 12 Execution Record
+
+- Status: schema gap verified; no read-state or delivery behavior was fabricated.
+- Live schema inspection: `notifications` contains only `NF_ID`, `CreatedBy`, `CreatedAt`, `Message`, `Event`, `AN_ID`, `DI_ID`, and `IN_ID`. `notification_user_types` contains only `NF_ID` and `UserType`.
+- API contract: notification listing remains audience-filtered and cursor-paginated, with content and audiences only. It performs SELECT-only reads; it does not mark records read, mutate notification rows, or claim delivery.
+- Frontend: there is no notification UI to update. The API guidelines and shared response-type comment explicitly state read/delivery status is not tracked; no read/unread indicator was added.
+- Comments: added short English documentation at the API boundary and frontend notification response type to prevent future assumptions.
+- Automated validation: `npm test` passed (189 tests across 18 suites); focused notification-gap and audience tests passed (20 tests across 4 suites); backend build/lint and frontend tests (8 tests across 2 suites), lint, and type-check passed. The gap test verifies pagination, exact content-only response fields, SELECT-only queries, and absence of nonexistent read/delivery schema references.
+- Database impact: no schema/table/type changes and no data writes for this stage.
+- Git impact: no commit or push.
+
 ---
 
 ## Stage 13: Realtime Notification and Announcement Delivery
