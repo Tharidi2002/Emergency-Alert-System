@@ -21,6 +21,7 @@ const cardStyle = 'rounded-xl border border-slate-200 bg-white p-5';
 export function ManageDisastersScreen(): React.JSX.Element {
   // null means the list is still loading.
   const [disasters, setDisasters] = useState<DisasterRecord[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   // The disaster that is open. null means the list is showing.
   const [opened, setOpened] = useState<DisasterDetails | null>(null);
   const [editing, setEditing] = useState(false); // True while the form is showing
@@ -32,7 +33,7 @@ export function ManageDisastersScreen(): React.JSX.Element {
     getDisasters()
       .then(setDisasters)
       .catch(() => {
-        setDisasters([]);
+        setLoadFailed(true);
         setError('Could not load the disasters. Please refresh the page.');
       });
   }, []);
@@ -104,7 +105,9 @@ export function ManageDisastersScreen(): React.JSX.Element {
               </Text>
             </View>
 
-            {disasters === null && <ActivityIndicator className="mt-6" color="#0A2540" />}
+            {disasters === null && !loadFailed && (
+              <ActivityIndicator className="mt-6" color="#0A2540" />
+            )}
             {disasters?.length === 0 && (
               <Text className="mt-6 text-center text-slate-600">There are no disasters.</Text>
             )}
