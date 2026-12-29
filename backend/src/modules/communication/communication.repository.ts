@@ -66,6 +66,16 @@ export interface NotificationRow {
   IN_ID: DatabaseId | null;
 }
 
+export interface CreateNotificationRecord {
+  createdBy: number;
+  message: string;
+  event: NotificationEvent;
+  anId: number | null;
+  diId: number | null;
+  inId: number | null;
+  audiences: NotificationAudience[];
+}
+
 export interface DeviceRow {
   UD_ID: DatabaseId;
   U_ID: DatabaseId;
@@ -192,6 +202,77 @@ export function withCommunicationTransaction<T>(
   operation: (connection: PoolConnection) => Promise<T>,
 ): Promise<T> {
   return withDatabaseTransaction(operation);
+}
+
+async function executeNotificationTransactionQuery<
+  T extends import('mysql2/promise').QueryResult,
+>(
+  connection: PoolConnection,
+  sql: string,
+  values: readonly ExecuteValues[] = [],
+): Promise<T> {
+  try {
+    const [result] = await connection.execute<T>(sql, [...values]);
+    return result;
+  } catch {
+    // Let the transaction helper roll back while keeping driver details out of API errors.
+    throw new CommunicationRepositoryError();
+  }
+}
+
+export async function insertNotificationWithAudiences(
+  notification: CreateNotificationRecord,
+): Promise<NotificationResponse> {
+  const createdBy = parsePositiveId(notification.createdBy);
+  if (notification.audiences.length === 0) {
+    throw new CommunicationRepositoryError();
+  }
+
+  try {
+    return await withCommunicationTransaction(async (connection) => {
+      // Keep the notification and all audience rows in one transaction to prevent partial targets.
+      const insertResult = await executeNotificationTransactionQuery<mysql.ResultSetHeader>(
+        connection,
+        'INSERT INTO notifications (CreatedBy, Message, Event, AN_ID, DI_ID, IN_ID) VALUES (?, ?, ?, ?, ?, ?)',
+        [
+          createdBy,
+          notification.message,
+          notification.event,
+          notification.anId,
+          notification.diId,
+          notification.inId,
+        ],
+      );
+      const notificationId = mapDatabaseId(insertResult.insertId);
+      if (notificationId < 1) {
+        throw new CommunicationRepositoryError();
+      }
+
+      for (const audience of notification.audiences) {
+        await executeNotificationTransactionQuery<mysql.ResultSetHeader>(
+          connection,
+          'INSERT INTO notification_user_types (NF_ID, UserType) VALUES (?, ?)',
+          [notificationId, audience],
+        );
+      }
+
+      const rows = await executeNotificationTransactionQuery<MysqlRow<NotificationRow>[]>(
+        connection,
+        'SELECT NF_ID, CreatedBy, CreatedAt, Message, Event, AN_ID, DI_ID, IN_ID FROM notifications WHERE NF_ID = ? LIMIT 1',
+        [notificationId],
+      );
+      if (!rows[0]) {
+        throw new CommunicationRepositoryError();
+      }
+
+      return mapNotificationRow(rows[0], notification.audiences);
+    });
+  } catch (error) {
+    if (error instanceof CommunicationRepositoryError) {
+      throw error;
+    }
+    throw new CommunicationRepositoryError();
+  }
 }
 
 async function referenceExists(sql: string, value: unknown): Promise<boolean> {

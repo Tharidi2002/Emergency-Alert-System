@@ -5,6 +5,7 @@ import { env } from '../src/config/env';
 import {
   countUnreadAnnouncements,
   createAnnouncement,
+  createNotification,
   deactivateAnnouncement,
   listActiveAnnouncements,
   markAnnouncementRead,
@@ -20,6 +21,7 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   readDisasterChatHistory: jest.fn(),
   sendDisasterChatMessage: jest.fn(),
   createAnnouncement: jest.fn(),
+  createNotification: jest.fn(),
   listActiveAnnouncements: jest.fn(),
   deactivateAnnouncement: jest.fn(),
   markAnnouncementRead: jest.fn(),
@@ -27,6 +29,7 @@ jest.mock('../src/modules/communication/communication.service', () => ({
 }));
 
 const mockCreateAnnouncement = jest.mocked(createAnnouncement);
+const mockCreateNotification = jest.mocked(createNotification);
 const mockListActiveAnnouncements = jest.mocked(listActiveAnnouncements);
 const mockDeactivateAnnouncement = jest.mocked(deactivateAnnouncement);
 const mockMarkAnnouncementRead = jest.mocked(markAnnouncementRead);
@@ -47,11 +50,23 @@ const announcementRead = {
   uId: 7,
   readAt: '2026-01-01T10:00:00.000Z',
 };
+const notification = {
+  nfId: 52,
+  createdBy: 7,
+  createdAt: '2026-01-01T10:00:00.000Z',
+  message: 'Test notification',
+  event: 'Announcement' as const,
+  anId: 41,
+  diId: null,
+  inId: null,
+  audiences: ['Administrator' as const],
+};
 
 describe('M08 announcement HTTP routes', () => {
   beforeEach(() => {
     env.NODE_ENV = 'development';
     mockCreateAnnouncement.mockResolvedValue(announcement);
+    mockCreateNotification.mockResolvedValue(notification);
     mockListActiveAnnouncements.mockResolvedValue({
       items: [announcement],
       pagination: { nextCursor: null, hasMore: false },
@@ -194,5 +209,47 @@ describe('M08 announcement HTTP routes', () => {
 
     expect(response.status).toBe(401);
     expect(mockCountUnreadAnnouncements).not.toHaveBeenCalled();
+  });
+
+  it('creates a notification using the development identity and requested audience', async () => {
+    const body = {
+      message: 'Test notification',
+      event: 'Announcement',
+      anId: 41,
+      audiences: ['Administrator'],
+      createdBy: 999,
+    };
+    const response = await request(app)
+      .post('/api/m08/notifications')
+      .set('X-Dev-User-Id', '7')
+      .send(body);
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual(notification);
+    expect(mockCreateNotification).toHaveBeenCalledWith(7, body);
+  });
+
+  it('requires a development identity for notification creation', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/notifications')
+      .send({ message: 'Test', event: 'Announcement', audiences: ['Administrator'] });
+
+    expect(response.status).toBe(401);
+    expect(mockCreateNotification).not.toHaveBeenCalled();
+  });
+
+  it('rejects notification creation outside development mode', async () => {
+    env.NODE_ENV = 'production';
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/notifications')
+      .set('X-Dev-User-Id', '7')
+      .send({ message: 'Test', event: 'Announcement', audiences: ['Administrator'] });
+
+    expect(response.status).toBe(401);
+    expect(mockCreateNotification).not.toHaveBeenCalled();
   });
 });

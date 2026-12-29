@@ -1,4 +1,11 @@
-import type { CreateAnnouncementRequest } from './communication.types';
+import {
+  notificationAudiences,
+  notificationEvents,
+  type CreateAnnouncementRequest,
+  type CreateNotificationRequest,
+  type NotificationAudience,
+  type NotificationEvent,
+} from './communication.types';
 
 export class InvalidReferenceIdError extends Error {
   readonly statusCode = 400;
@@ -47,6 +54,16 @@ export class AnnouncementUnavailableError extends Error {
   constructor() {
     super('Announcement is inactive or expired.');
     this.name = 'AnnouncementUnavailableError';
+  }
+}
+
+export class InvalidNotificationError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_NOTIFICATION';
+
+  constructor(message = 'Notification data is invalid.') {
+    super(message);
+    this.name = 'InvalidNotificationError';
   }
 }
 
@@ -149,6 +166,60 @@ export interface ValidatedAnnouncementInput {
   title: string | null;
   message: string;
   expiresAt: Date | null;
+}
+
+export interface ValidatedNotificationInput {
+  message: string;
+  event: NotificationEvent;
+  audiences: NotificationAudience[];
+  anId: number | null;
+  diId: number | null;
+  inId: number | null;
+}
+
+function isNotificationEvent(value: unknown): value is NotificationEvent {
+  return typeof value === 'string' && notificationEvents.some((event) => event === value);
+}
+
+function isNotificationAudience(value: unknown): value is NotificationAudience {
+  return typeof value === 'string' && notificationAudiences.some((audience) => audience === value);
+}
+
+function parseOptionalNotificationReference(value: unknown): number | null {
+  return value === undefined || value === null ? null : parsePositiveId(value);
+}
+
+export function validateNotificationInput(value: unknown): ValidatedNotificationInput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidNotificationError();
+  }
+
+  const request = value as Partial<CreateNotificationRequest>;
+  if (typeof request.message !== 'string' || request.message.trim().length === 0) {
+    throw new InvalidNotificationError('Notification message is required.');
+  }
+  if (!isNotificationEvent(request.event)) {
+    throw new InvalidNotificationError('Notification event is not supported.');
+  }
+  if (!Array.isArray(request.audiences) || request.audiences.length === 0) {
+    throw new InvalidNotificationError('At least one notification audience is required.');
+  }
+  if (!request.audiences.every(isNotificationAudience)) {
+    throw new InvalidNotificationError('One or more notification audiences are not supported.');
+  }
+  if (new Set(request.audiences).size !== request.audiences.length) {
+    throw new InvalidNotificationError('Notification audiences must not contain duplicates.');
+  }
+
+  // The caller chooses role audiences; the current schema has no chat-room/message reference.
+  return {
+    message: request.message.trim(),
+    event: request.event,
+    audiences: [...request.audiences],
+    anId: parseOptionalNotificationReference(request.anId),
+    diId: parseOptionalNotificationReference(request.diId),
+    inId: parseOptionalNotificationReference(request.inId),
+  };
 }
 
 // Titles are optional; blank titles become NULL to match the shared table's nullable column.

@@ -80,6 +80,16 @@ export interface NotificationResponse {
   audiences: NotificationAudience[];
 }
 
+// Creator identity is resolved by the backend and is not accepted as a request field.
+export interface CreateNotificationRequest {
+  message: string;
+  event: NotificationEvent;
+  audiences: NotificationAudience[];
+  anId?: number | null;
+  diId?: number | null;
+  inId?: number | null;
+}
+
 export interface RegisterDeviceRequest {
   deviceToken: string;
   platform: DevicePlatform;

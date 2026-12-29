@@ -9,6 +9,7 @@ import {
   postAnnouncement,
   patchDeactivateAnnouncement,
   postAnnouncementRead,
+  postNotification,
 } from './communication.controller';
 
 const communicationRouter = Router();
@@ -31,6 +32,9 @@ communicationRouter.patch('/announcements/:anId/deactivate', patchDeactivateAnno
 // Read state is scoped to the current user; it is never accepted from the request body.
 communicationRouter.get('/announcements/unread-count', getAnnouncementUnreadCount);
 communicationRouter.post('/announcements/:anId/read', postAnnouncementRead);
+
+// Audience rows are persisted with their notification in one database transaction.
+communicationRouter.post('/notifications', postNotification);
 
 // These routes are reserved for later M08 stages and return 501 until implemented.
 communicationRouter.get('/notifications', communicationNotImplemented);

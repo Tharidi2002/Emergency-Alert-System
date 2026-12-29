@@ -346,6 +346,7 @@ POST   /api/m08/announcements
 GET    /api/m08/announcements
 GET    /api/m08/announcements/unread-count
 POST   /api/m08/announcements/:anId/read
+POST   /api/m08/notifications
 GET    /api/m08/notifications
 POST   /api/m08/devices
 DELETE /api/m08/devices/:udId
@@ -844,7 +845,7 @@ Create notifications consistently for M08 events.
 3. Validate the optional `AN_ID`, `DI_ID`, and `IN_ID` references.
 4. Insert notification.
 5. Create audience mappings in the same transaction.
-6. Use `Chat_Message` only after the team approves how notifications target the intended chat recipients; current `notifications` rows cannot identify a specific chat room or message.
+6. `Chat_Message` can persist only the explicitly selected role audiences until the team approves a mapping to individual chat rooms/messages; do not present it as room-specific delivery.
 7. Use `Announcement` for announcement notifications.
 
 ### Database Work
@@ -866,6 +867,18 @@ Allowed writes:
 ### Stage Exit Criteria
 
 - Notification and audience data are atomically consistent.
+
+### Stage 9 Execution Record
+
+- Status: implementation and development-mode verification complete.
+- API: `POST /api/m08/notifications` validates the development actor, exact event/audience enums, message text, and optional announcement/disaster/incident references. It returns the persisted notification DTO including its selected audience list.
+- Persistence: inserts the notification and each selected `notification_user_types` row inside one transaction. `CreatedAt` and `NF_ID` use database defaults/auto-increment. If an audience insert fails, the transaction rolls back the notification row.
+- `Chat_Message` audience policy: the caller must explicitly supply role audiences. Current schema does not link a notification to a specific chat room or message, and Stage 9 does not deliver notifications. The live test selected only `Administrator`; Stage 10 owns audience filtering, and room/message-specific delivery remains unimplemented.
+- Identity limitation: write route uses the development-only `X-Dev-User-Id` shim and rejects writes outside development; this is not production authentication or role authorization.
+- Automated validation: backend regression passed (154 tests across 13 suites); backend build/lint passed; frontend regression passed (8 tests across 2 suites); frontend type-check/lint passed; read-only DB connectivity and `git diff --check` passed.
+- Live integration: on default port `5000`, a `Chat_Message` notification with `DI_ID=5` and selected audience `Administrator` was created. API response resolved `CreatedBy` from user `1` despite body `createdBy=999`; a read-only DB query confirmed `NF_ID=4` has exactly one mapping, `Administrator`. The backend was stopped and port 5000 is free.
+- Database impact: no schema/table/type changes. One notification row (`NF_ID=4`) and one audience mapping (`Administrator`) were inserted for test; no existing rows were updated or deleted.
+- Git impact: no commit or push.
 
 ---
 

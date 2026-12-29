@@ -4,6 +4,7 @@ import type {
   ChatMessageResponse,
   ChatRoomResponse,
   PaginatedResponse,
+  NotificationResponse,
 } from './communication.types';
 import {
   findChatRoomByDisasterId,
@@ -20,7 +21,9 @@ import {
   findAnnouncementReadEligibility,
   insertAnnouncementReadIfEligible,
   countUnreadAnnouncements as countUnreadAnnouncementsInRepository,
+  insertNotificationWithAudiences,
   userExists,
+  incidentExists,
 } from './communication.repository';
 import {
   AnnouncementUnavailableError,
@@ -34,6 +37,7 @@ import {
   parsePositiveId,
   requireExistingReference,
   validateAnnouncementInput,
+  validateNotificationInput,
 } from './communication.validation';
 
 export class ChatRoomNotFoundError extends Error {
@@ -137,6 +141,31 @@ export async function markAnnouncementRead(
 export async function countUnreadAnnouncements(readerId: unknown): Promise<number> {
   const userId = await requireExistingReference(readerId, userExists);
   return countUnreadAnnouncementsInRepository(userId);
+}
+
+export async function createNotification(
+  creatorId: unknown,
+  input: unknown,
+): Promise<NotificationResponse> {
+  const validatedInput = validateNotificationInput(input);
+  const createdBy = await requireExistingReference(creatorId, userExists);
+
+  // Optional foreign keys are checked before opening the write transaction.
+  const [anId, diId, inId] = await Promise.all([
+    validatedInput.anId === null
+      ? null
+      : requireExistingReference(validatedInput.anId, announcementExists),
+    validatedInput.diId === null ? null : requireExistingReference(validatedInput.diId, disasterExists),
+    validatedInput.inId === null ? null : requireExistingReference(validatedInput.inId, incidentExists),
+  ]);
+
+  return insertNotificationWithAudiences({
+    createdBy,
+    ...validatedInput,
+    anId,
+    diId,
+    inId,
+  });
 }
 
 export async function sendDisasterChatMessage(
