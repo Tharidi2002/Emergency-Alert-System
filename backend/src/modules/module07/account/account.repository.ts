@@ -6,7 +6,7 @@ export async function deactivateAccount(userId: number): Promise<boolean> {
 
   try {
     await connection.beginTransaction();
-
+    // marks the account as deleted keeping the historical recodes
     const [userResult] = await connection.execute<ResultSetHeader>(
       `UPDATE users
        SET Username = CONCAT('deleted_', U_ID),
@@ -24,8 +24,7 @@ export async function deactivateAccount(userId: number): Promise<boolean> {
       return false;
     }
 
-    // Preserve U_ID references in operational/history tables while removing
-    // the user's personal name from the active profile record.
+    // removes personal name from the active civilian account
     await connection.execute(
       `UPDATE user_info
        SET F_Name = 'Deleted', M_Name = NULL, L_Name = 'User'

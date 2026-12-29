@@ -45,12 +45,31 @@ export default function App(): React.JSX.Element {
   const [session, setSession] = useState<UserSession | null>(null);
   const [profile, setProfile] = useState<PersonalProfile | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [refreshingNotifications, setRefreshingNotifications] = useState(false);
 
   useEffect(() => {
     void restoreSession();
     // The callback is intentionally defined in the component so it can update the app session state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (currentScreen !== 'dashboard' || session?.user.role !== 'Civilian') return undefined;
+
+    const refreshEmergencyInformation = async () => {
+      try {
+        setNotifications(await getNotifications());
+      } catch (requestError) {
+        setError(getErrorMessage(requestError, 'Emergency information could not be refreshed.'));
+      }
+    };
+
+    const interval = setInterval(() => {
+      void refreshEmergencyInformation();
+    }, 60_000);
+
+    return () => clearInterval(interval);
+  }, [currentScreen, session?.user.role]);
 
   const restoreSession = async () => {
     const stored = await getStoredSession();
@@ -200,6 +219,18 @@ export default function App(): React.JSX.Element {
     }
   };
 
+  const handleRefreshEmergencyInformation = async (): Promise<void> => {
+    setRefreshingNotifications(true);
+    setError('');
+    try {
+      setNotifications(await getNotifications());
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Emergency information could not be refreshed.'));
+    } finally {
+      setRefreshingNotifications(false);
+    }
+  };
+
   const handleDelete = () => {
     setError('');
     setCurrentScreen('delete-account');
@@ -295,6 +326,8 @@ export default function App(): React.JSX.Element {
         onProfile={() => setCurrentScreen('profile')}
         onLocation={() => setCurrentScreen('location')}
         onEmergencyMap={() => setCurrentScreen('emergency-locations')}
+        onRefreshEmergencyInformation={() => void handleRefreshEmergencyInformation()}
+        refreshingEmergencyInformation={refreshingNotifications}
         onDelete={handleDelete}
         onLogout={() => void handleLogout()}
       />

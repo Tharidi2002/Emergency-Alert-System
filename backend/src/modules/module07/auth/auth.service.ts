@@ -8,13 +8,17 @@ import {
   insertUserInfo,
   updatePassword,
 } from './auth.repository';
-import type { CivilianRegistrationRequest, LoginRequest, PasswordResetRequest } from './auth.validation';
+import type {
+  CivilianRegistrationRequest,
+  LoginRequest,
+  PasswordResetRequest,
+} from './auth.validation';
 import { AuthenticationError, RegistrationError } from './auth.errors';
 import { createAccessToken } from './auth.token';
 import type { UserRole } from './auth.types';
 
 export async function registerCivilian(data: CivilianRegistrationRequest): Promise<void> {
-  // Hash the password before opening a database transaction.
+  // hash the password before opening a database connection pool
   const passwordHash = await bcrypt.hash(data.password, 12);
 
   const connection = await pool.getConnection();
@@ -36,7 +40,7 @@ export async function registerCivilian(data: CivilianRegistrationRequest): Promi
   } catch (error) {
     await connection.rollback();
 
-    // Handle a duplicate username created concurrently.
+    // handle a duplicate username
     if (
       typeof error === 'object' &&
       error !== null &&

@@ -17,23 +17,42 @@ export async function registerForEmergencyNotifications(): Promise<void> {
     const vapidKey = process.env.EXPO_PUBLIC_FIREBASE_VAPID_KEY;
     if (!vapidKey) return;
     try {
-      const [{ getMessaging, getToken, isSupported }, { default: firebaseApp }] = await Promise.all([
-        import('firebase/messaging'),
-        import('../config/firebase'),
-      ]);
+      const [{ getMessaging, getToken, isSupported }, { default: firebaseApp, firebaseConfig }] =
+        await Promise.all([import('firebase/messaging'), import('../config/firebase')]);
       if (!(await isSupported())) return;
-      const token = await getToken(getMessaging(firebaseApp), { vapidKey });
+
+      const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      await registration.update();
+      const activeWorker = registration.active || registration.waiting || registration.installing;
+      if (!activeWorker) return;
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => {
+          navigator.serviceWorker.removeEventListener('message', onMessage);
+          reject(new Error('Firebase messaging service worker did not initialize.'));
+        }, 5000);
+        const onMessage = (event: MessageEvent<{ type?: string }>) => {
+          if (event.data?.type !== 'DMEAS_FIREBASE_READY') return;
+          window.clearTimeout(timeout);
+          navigator.serviceWorker.removeEventListener('message', onMessage);
+          resolve();
+        };
+        navigator.serviceWorker.addEventListener('message', onMessage);
+        activeWorker.postMessage({ type: 'DMEAS_INIT_FIREBASE', config: firebaseConfig });
+      });
+
+      const token = await getToken(getMessaging(firebaseApp), {
+        vapidKey,
+        serviceWorkerRegistration: registration,
+      });
       if (token) await registerDeviceToken(token, 'Web');
-    } catch {
-      // Web push requires a Firebase VAPID key and a registered service worker.
-    }
+    } catch {}
     return;
   }
 
   const current = await Notifications.getPermissionsAsync();
-  const permission = current.status === 'granted'
-    ? current
-    : await Notifications.requestPermissionsAsync();
+  const permission =
+    current.status === 'granted' ? current : await Notifications.requestPermissionsAsync();
   if (permission.status !== 'granted') return;
 
   const token = await Notifications.getDevicePushTokenAsync();

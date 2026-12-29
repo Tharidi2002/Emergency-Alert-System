@@ -286,6 +286,9 @@ Register a device token with:
 
 Firebase configuration belongs in `frontend/src/module07/config/firebase.ts` and
 the notification service is in `frontend/src/module07/services/notifications.ts`.
+Web background notifications use `frontend/public/firebase-messaging-sw.js`;
+the notification service registers this worker and passes it the public Firebase
+configuration before requesting an FCM token.
 Do not commit private service-account credentials or production secrets.
 
 ## Audit logging for new backend features

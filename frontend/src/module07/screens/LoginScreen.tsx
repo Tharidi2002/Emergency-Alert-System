@@ -59,7 +59,6 @@ export default function LoginScreen({
         showsVerticalScrollIndicator={false}
       >
         <View className="mx-auto w-full max-w-md">
-          {/* Branding */}
           <View className="mb-8 items-center">
             <View className="mb-5 h-32 w-32 items-center justify-center rounded-3xl bg-white p-3 shadow-lg">
               <Image
@@ -79,16 +78,13 @@ export default function LoginScreen({
             </Text>
           </View>
 
-          {/* Login Card */}
           <View className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-            {/* Card Heading */}
             <View className="mb-7">
               <Text className="text-2xl font-bold text-dmeas-navy">Welcome back</Text>
 
               <Text className="mt-2 text-sm text-slate-500">Sign in to access your account.</Text>
             </View>
 
-            {/* Username */}
             <View className="mb-5">
               <Text className="mb-2 text-sm font-semibold text-dmeas-navy">Username or Email</Text>
 
@@ -105,7 +101,6 @@ export default function LoginScreen({
               />
             </View>
 
-            {/* Password */}
             <View className="mb-5">
               <Text className="mb-2 text-sm font-semibold text-dmeas-navy">Password</Text>
 
@@ -135,14 +130,12 @@ export default function LoginScreen({
               </View>
             </View>
 
-            {/* Error Message */}
             {!!(validationError || error) && (
               <View className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3">
                 <Text className="text-sm text-red-700">{validationError || error}</Text>
               </View>
             )}
 
-            {/* Login Button */}
             <Pressable
               onPress={handleLogin}
               disabled={loading}
@@ -155,7 +148,6 @@ export default function LoginScreen({
               </Text>
             </Pressable>
 
-            {/* Registration Navigation */}
             <View className="mt-6 flex-row flex-wrap items-center justify-center">
               <Text className="text-sm text-slate-500">Don&apos;t have an account? </Text>
 
@@ -165,7 +157,6 @@ export default function LoginScreen({
             </View>
           </View>
 
-          {/* Footer */}
           <Text className="mt-8 text-center text-xs leading-5 text-slate-400">
             Emergency response through connected communities.
           </Text>
