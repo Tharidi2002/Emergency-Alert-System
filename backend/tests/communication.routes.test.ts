@@ -1,12 +1,8 @@
 import request from 'supertest';
-import type { RowDataPacket } from 'mysql2/promise';
+import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { app } from '../src/app';
 import { closeDatabase, executeDatabaseQuery } from '../src/config/db';
-
-const communicationEndpoints = [
-  ['POST', '/api/m08/devices'],
-  ['DELETE', '/api/m08/devices/1'],
-] as const;
+import { env } from '../src/config/env';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -23,8 +19,28 @@ function createMockRow(values: Record<string, string | number | Date | null>): R
   };
 }
 
+function createInsertResult(insertId: number): ResultSetHeader {
+  return {
+    constructor: { name: 'ResultSetHeader' },
+    affectedRows: 1,
+    changedRows: 0,
+    fieldCount: 0,
+    info: '',
+    insertId,
+    serverStatus: 0,
+    warningStatus: 0,
+  };
+}
+
 describe('M08 communication route contract', () => {
+  const originalNodeEnv = env.NODE_ENV;
+
+  beforeEach(() => {
+    env.NODE_ENV = 'development';
+  });
+
   afterEach(() => {
+    env.NODE_ENV = originalNodeEnv;
     jest.clearAllMocks();
     jest.restoreAllMocks();
   });
@@ -87,18 +103,108 @@ describe('M08 communication route contract', () => {
     expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(1);
   });
 
-  it.each(communicationEndpoints)(
-    '%s %s is mounted and explicitly pending',
-    async (method, path) => {
-      const response =
-        method === 'POST'
-          ? await request(app).post(path)
-          : await request(app).delete(path);
+  it('registers a device without returning its token', async () => {
+    const token = 'stage-11-test-device-token';
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createMockRow({ U_ID: 7 })])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(createInsertResult(21))
+      .mockResolvedValueOnce([
+        createMockRow({
+          UD_ID: 21,
+          U_ID: 7,
+          DeviceToken: token,
+          Platform: 'Web',
+          IsActive: 1,
+          CreatedAt: new Date('2026-01-01T10:00:00.000Z'),
+          LastSeenAt: new Date('2026-01-01T10:00:00.000Z'),
+        }),
+      ]);
 
-      expect(response.status).toBe(501);
-      expect(response.body).toEqual({ error: 'Communication endpoint not implemented' });
-    },
-  );
+    const response = await request(app)
+      .post('/api/m08/devices')
+      .set('X-Dev-User-Id', '7')
+      .send({ deviceToken: token, platform: 'Web' });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({
+      udId: 21,
+      uId: 7,
+      platform: 'Web',
+      isActive: true,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      lastSeenAt: '2026-01-01T10:00:00.000Z',
+    });
+    expect(JSON.stringify(response.body)).not.toContain(token);
+    expect(mockExecuteDatabaseQuery.mock.calls[2][0]).toContain(
+      'INSERT INTO user_devices (U_ID, DeviceToken, Platform, IsActive, CreatedAt, LastSeenAt)',
+    );
+    expect(mockExecuteDatabaseQuery.mock.calls[2][1]).toEqual([7, token, 'Web']);
+  });
+
+  it('soft-deactivates only a device owned by the current user', async () => {
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createMockRow({ U_ID: 7 })])
+      .mockResolvedValueOnce({
+        constructor: { name: 'ResultSetHeader' },
+        affectedRows: 1,
+        changedRows: 1,
+        fieldCount: 0,
+        info: '',
+        insertId: 0,
+        serverStatus: 0,
+        warningStatus: 0,
+      });
+
+    const response = await request(app)
+      .delete('/api/m08/devices/21')
+      .set('X-Dev-User-Id', '7');
+
+    expect(response.status).toBe(204);
+    expect(mockExecuteDatabaseQuery.mock.calls[1][0]).toBe(
+      'UPDATE user_devices SET IsActive = 0, LastSeenAt = CURRENT_TIMESTAMP WHERE UD_ID = ? AND U_ID = ?',
+    );
+    expect(mockExecuteDatabaseQuery.mock.calls[1][1]).toEqual([21, 7]);
+  });
+
+  it('validates device registration input before querying the database', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await request(app)
+      .post('/api/m08/devices')
+      .set('X-Dev-User-Id', '7')
+      .send({ deviceToken: 'invalid-platform-token', platform: 'Desktop' });
+
+    expect(response.status).toBe(400);
+    expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
+  });
+
+  it('rejects a token owned by another user without logging the token', async () => {
+    const token = 'stage-11-test-device-token';
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createMockRow({ U_ID: 7 })])
+      .mockResolvedValueOnce([
+        createMockRow({
+          UD_ID: 21,
+          U_ID: 8,
+          DeviceToken: token,
+          Platform: 'Web',
+          IsActive: 1,
+          CreatedAt: new Date('2026-01-01T10:00:00.000Z'),
+          LastSeenAt: new Date('2026-01-01T10:00:00.000Z'),
+        }),
+      ]);
+
+    const response = await request(app)
+      .post('/api/m08/devices')
+      .set('X-Dev-User-Id', '7')
+      .send({ deviceToken: token, platform: 'Web' });
+
+    expect(response.status).toBe(409);
+    expect(JSON.stringify(response.body)).not.toContain(token);
+    expect(errorLog.mock.calls.flat().map(String).join(' ')).not.toContain(token);
+    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(2);
+  });
 
   it('keeps unknown M08 paths on the standard not-found response', async () => {
     const response = await request(app).get('/api/m08/not-a-route');

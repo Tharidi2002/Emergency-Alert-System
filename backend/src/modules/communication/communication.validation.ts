@@ -3,8 +3,11 @@ import {
   notificationEvents,
   type CreateAnnouncementRequest,
   type CreateNotificationRequest,
+  type DevicePlatform,
   type NotificationAudience,
   type NotificationEvent,
+  devicePlatforms,
+  type RegisterDeviceRequest,
 } from './communication.types';
 
 export class InvalidReferenceIdError extends Error {
@@ -77,6 +80,36 @@ export class InvalidNotificationQueryError extends Error {
   }
 }
 
+export class InvalidDeviceError extends Error {
+  readonly statusCode = 400;
+  readonly code = 'INVALID_DEVICE';
+
+  constructor(message = 'Device registration data is invalid.') {
+    super(message);
+    this.name = 'InvalidDeviceError';
+  }
+}
+
+export class DeviceTokenAlreadyRegisteredError extends Error {
+  readonly statusCode = 409;
+  readonly code = 'DEVICE_TOKEN_ALREADY_REGISTERED';
+
+  constructor() {
+    super('Device token is already registered to another user.');
+    this.name = 'DeviceTokenAlreadyRegisteredError';
+  }
+}
+
+export class DeviceNotFoundError extends Error {
+  readonly statusCode = 404;
+  readonly code = 'DEVICE_NOT_FOUND';
+
+  constructor() {
+    super('Device was not found for this user.');
+    this.name = 'DeviceNotFoundError';
+  }
+}
+
 // Count Unicode code points rather than JavaScript UTF-16 code units.
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 export const DEFAULT_CHAT_HISTORY_LIMIT = 20;
@@ -141,6 +174,36 @@ export function normalizeChatMessage(value: unknown): string {
   }
 
   return message;
+}
+
+export interface ValidatedDeviceInput {
+  deviceToken: string;
+  platform: DevicePlatform;
+}
+
+function isDevicePlatform(value: unknown): value is DevicePlatform {
+  return typeof value === 'string' && devicePlatforms.some((platform) => platform === value);
+}
+
+export function validateDeviceInput(value: unknown): ValidatedDeviceInput {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidDeviceError();
+  }
+
+  const request = value as Partial<RegisterDeviceRequest>;
+  if (typeof request.deviceToken !== 'string') {
+    throw new InvalidDeviceError('Device token is required.');
+  }
+  const deviceToken = request.deviceToken.trim();
+  if (deviceToken.length === 0 || Array.from(deviceToken).length > 512) {
+    throw new InvalidDeviceError('Device token must contain between 1 and 512 characters.');
+  }
+  if (!isDevicePlatform(request.platform)) {
+    throw new InvalidDeviceError('Device platform is not supported.');
+  }
+
+  // Keep the token internal; callers must never receive it in errors or API responses.
+  return { deviceToken, platform: request.platform };
 }
 
 export function parseChatHistoryLimit(value: unknown): number {

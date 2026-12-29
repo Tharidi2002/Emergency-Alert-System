@@ -8,17 +8,14 @@ import {
   countUnreadAnnouncements,
   createNotification,
   listNotificationsForUser,
+  registerDevice,
+  deactivateDevice,
   readDisasterChatHistory,
   readDisasterChatRoom,
   sendDisasterChatMessage,
 } from './communication.service';
 import { publishChatMessage } from './communication.socket';
 import { parsePositiveId } from './communication.validation';
-
-// Keep unfinished endpoints explicit instead of returning success-shaped placeholders.
-export function communicationNotImplemented(_request: Request, response: Response): void {
-  response.status(501).json({ error: 'Communication endpoint not implemented' });
-}
 
 class DevelopmentIdentityRequiredError extends Error {
   readonly statusCode = 401;
@@ -191,6 +188,34 @@ export async function getNotificationsForCurrentUser(
       cursor: request.query.cursor,
     });
     response.status(200).json(notifications);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function postDevice(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const userId = getDevelopmentUserId(request);
+    const device = await registerDevice(userId, request.body);
+    response.status(201).json(device);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deleteDevice(
+  request: Request,
+  response: Response,
+  next: (error?: unknown) => void,
+): Promise<void> {
+  try {
+    const userId = getDevelopmentUserId(request);
+    await deactivateDevice(userId, request.params.udId);
+    response.status(204).end();
   } catch (error) {
     next(error);
   }

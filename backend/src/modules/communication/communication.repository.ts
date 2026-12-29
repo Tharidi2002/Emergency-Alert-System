@@ -15,7 +15,12 @@ import type {
   NotificationResponse,
   NotificationUserRole,
 } from './communication.types';
-import { CommunicationReferenceNotFoundError, parsePositiveId } from './communication.validation';
+import {
+  CommunicationReferenceNotFoundError,
+  DeviceNotFoundError,
+  DeviceTokenAlreadyRegisteredError,
+  parsePositiveId,
+} from './communication.validation';
 
 export type DatabaseId = number | string;
 export type DatabaseDateTime = Date | string;
@@ -421,6 +426,116 @@ export async function countUnreadAnnouncements(userId: unknown): Promise<number>
     throw new CommunicationRepositoryError();
   }
   return unreadCount;
+}
+
+async function findDeviceRowByToken(deviceToken: string): Promise<MysqlRow<DeviceRow> | undefined> {
+  const rows = await queryCommunicationDatabase<MysqlRow<DeviceRow>[]>(
+    'SELECT UD_ID, U_ID, DeviceToken, Platform, IsActive, CreatedAt, LastSeenAt FROM user_devices WHERE DeviceToken = ? LIMIT 1',
+    [deviceToken],
+  );
+  return rows[0];
+}
+
+async function findDeviceRowById(
+  deviceId: number,
+  userId: number,
+): Promise<MysqlRow<DeviceRow> | undefined> {
+  const rows = await queryCommunicationDatabase<MysqlRow<DeviceRow>[]>(
+    'SELECT UD_ID, U_ID, DeviceToken, Platform, IsActive, CreatedAt, LastSeenAt FROM user_devices WHERE UD_ID = ? AND U_ID = ? LIMIT 1',
+    [deviceId, userId],
+  );
+  return rows[0];
+}
+
+async function refreshOwnedDevice(
+  device: MysqlRow<DeviceRow>,
+  userId: number,
+): Promise<DeviceResponse> {
+  // Reactivation changes only activity time/status; token ownership and platform stay put.
+  await queryCommunicationDatabase<mysql.ResultSetHeader>(
+    'UPDATE user_devices SET IsActive = 1, LastSeenAt = CURRENT_TIMESTAMP WHERE UD_ID = ? AND U_ID = ?',
+    [device.UD_ID, userId],
+  );
+  const refreshedDevice = await findDeviceRowById(mapDatabaseId(device.UD_ID), userId);
+  if (!refreshedDevice) {
+    throw new CommunicationRepositoryError();
+  }
+  return mapDeviceRow(refreshedDevice);
+}
+
+function isDuplicateDeviceTokenError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'ER_DUP_ENTRY'
+  );
+}
+
+export async function registerUserDevice(
+  userId: unknown,
+  deviceToken: string,
+  platform: DevicePlatform,
+): Promise<DeviceResponse> {
+  const ownerId = parsePositiveId(userId);
+  const existingDevice = await findDeviceRowByToken(deviceToken);
+  if (existingDevice) {
+    if (mapDatabaseId(existingDevice.U_ID) !== ownerId) {
+      throw new DeviceTokenAlreadyRegisteredError();
+    }
+    return refreshOwnedDevice(existingDevice, ownerId);
+  }
+
+  let insertResult: mysql.ResultSetHeader;
+  try {
+    // LastSeenAt has no DB default, so set both timestamps explicitly on first registration.
+    insertResult = await executeDatabaseQuery<mysql.ResultSetHeader>(
+      'INSERT INTO user_devices (U_ID, DeviceToken, Platform, IsActive, CreatedAt, LastSeenAt) VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)',
+      [ownerId, deviceToken, platform],
+    );
+  } catch (error) {
+    if (!isDuplicateDeviceTokenError(error)) {
+      throw new CommunicationRepositoryError();
+    }
+
+    // Another request may have claimed the globally unique token after our first lookup.
+    const concurrentDevice = await findDeviceRowByToken(deviceToken);
+    if (!concurrentDevice) {
+      throw new CommunicationRepositoryError();
+    }
+    if (mapDatabaseId(concurrentDevice.U_ID) !== ownerId) {
+      throw new DeviceTokenAlreadyRegisteredError();
+    }
+    return refreshOwnedDevice(concurrentDevice, ownerId);
+  }
+
+  const deviceId = mapDatabaseId(insertResult.insertId);
+  if (deviceId < 1) {
+    throw new CommunicationRepositoryError();
+  }
+  const insertedDevice = await findDeviceRowById(deviceId, ownerId);
+  if (!insertedDevice) {
+    throw new CommunicationRepositoryError();
+  }
+  return mapDeviceRow(insertedDevice);
+}
+
+export async function deactivateUserDevice(userId: unknown, deviceId: unknown): Promise<void> {
+  const ownerId = parsePositiveId(userId);
+  const id = parsePositiveId(deviceId);
+  const result = await queryCommunicationDatabase<mysql.ResultSetHeader>(
+    'UPDATE user_devices SET IsActive = 0, LastSeenAt = CURRENT_TIMESTAMP WHERE UD_ID = ? AND U_ID = ?',
+    [id, ownerId],
+  );
+  if (result.affectedRows > 0) {
+    return;
+  }
+
+  // Distinguish an already inactive device from a missing or differently owned device.
+  const device = await findDeviceRowById(id, ownerId);
+  if (!device) {
+    throw new DeviceNotFoundError();
+  }
 }
 
 export function notificationExists(notificationId: unknown): Promise<boolean> {

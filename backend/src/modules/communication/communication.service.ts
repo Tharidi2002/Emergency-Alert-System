@@ -6,6 +6,7 @@ import type {
   PaginatedResponse,
   NotificationResponse,
   NotificationUserRole,
+  DeviceResponse,
 } from './communication.types';
 import {
   findChatRoomByDisasterId,
@@ -27,6 +28,8 @@ import {
   incidentExists,
   findNotificationUserRole,
   findNotificationsForAudience,
+  registerUserDevice,
+  deactivateUserDevice as deactivateUserDeviceInRepository,
 } from './communication.repository';
 import {
   AnnouncementUnavailableError,
@@ -43,6 +46,7 @@ import {
   validateNotificationInput,
   parseNotificationCursor,
   parseNotificationLimit,
+  validateDeviceInput,
 } from './communication.validation';
 
 export class ChatRoomNotFoundError extends Error {
@@ -189,6 +193,18 @@ export async function listNotificationsForUser(
   const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].nfId : null;
 
   return { items, pagination: { nextCursor, hasMore } };
+}
+
+export async function registerDevice(userId: unknown, input: unknown): Promise<DeviceResponse> {
+  const validatedInput = validateDeviceInput(input);
+  const ownerId = await requireExistingReference(userId, userExists);
+  return registerUserDevice(ownerId, validatedInput.deviceToken, validatedInput.platform);
+}
+
+export async function deactivateDevice(userId: unknown, deviceId: unknown): Promise<void> {
+  const ownerId = await requireExistingReference(userId, userExists);
+  const id = parsePositiveId(deviceId);
+  await deactivateUserDeviceInRepository(ownerId, id);
 }
 
 export async function sendDisasterChatMessage(

@@ -980,6 +980,18 @@ Allowed writes:
 
 - Device registration and deactivation are safe and unique.
 
+### Stage 11 Execution Record
+
+- Status: backend implementation and development-mode verification complete.
+- API: `POST /api/m08/devices` validates the platform and token, checks the development identity's user row, inserts new registrations, reactivates same-user registrations, and returns a token-free device DTO. `DELETE /api/m08/devices/:udId` scopes its soft update by device and user IDs and returns 204.
+- Ownership and uniqueness: tokens already owned by another user return a generic 409. Same-user duplicate registrations and concurrent unique-key collisions safely reactivate the existing row. Tokens are omitted from responses and are not included in validation, conflict, or persistence errors.
+- Comments: added short English comments around token redaction, ownership-safe updates, and registration/deactivation route behavior.
+- Automated validation: `npm test` passed (188 tests across 17 suites); `npm run build` and `npm run lint` passed. Frontend `npm test -- --runInBand`, `npm run lint`, and `npx tsc --noEmit` passed. `git diff --check` passed.
+- Live integration: read-only MySQL connectivity passed. On default port `5000`, a marked synthetic Web device registration for existing `U_ID=1` succeeded and returned persisted `UD_ID=1` without a token field. No existing row was updated or deleted.
+- Database impact: no schema/table/type changes. One synthetic device row was inserted for integration verification; no other writes were made.
+- Identity limitation: access still uses the development-only `X-Dev-User-Id` shim; this does not provide production authentication.
+- Git impact: no commit or push.
+
 ---
 
 ## Stage 12: Notification Read/Delivery Gap Handling

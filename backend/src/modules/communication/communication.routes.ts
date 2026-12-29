@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import {
-  communicationNotImplemented,
   getActiveAnnouncements,
   getAnnouncementUnreadCount,
   getDisasterChatHistory,
@@ -11,6 +10,8 @@ import {
   postAnnouncementRead,
   postNotification,
   getNotificationsForCurrentUser,
+  postDevice,
+  deleteDevice,
 } from './communication.controller';
 
 const communicationRouter = Router();
@@ -37,9 +38,10 @@ communicationRouter.post('/announcements/:anId/read', postAnnouncementRead);
 // Audience rows are persisted with their notification in one database transaction.
 communicationRouter.post('/notifications', postNotification);
 
-// These routes are reserved for later M08 stages and return 501 until implemented.
 communicationRouter.get('/notifications', getNotificationsForCurrentUser);
-communicationRouter.post('/devices', communicationNotImplemented);
-communicationRouter.delete('/devices/:udId', communicationNotImplemented);
+
+// Device tokens are accepted for registration but never included in responses.
+communicationRouter.post('/devices', postDevice);
+communicationRouter.delete('/devices/:udId', deleteDevice);
 
 export { communicationRouter };
