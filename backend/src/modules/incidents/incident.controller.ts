@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { alertCivilians } from '../emergency-alerts/alert.service';
 import { readFile } from '../../services/fileStorage';
 import {
   createDisaster,
@@ -123,7 +124,8 @@ export async function verifyReport(
 
   try {
     const disasterId = await verifyIncident(Number(request.params.id), choice, TEST_ADMIN_ID);
-    response.json({ disasterId, message: 'Report verified.' });
+    const alert = await alertCivilians(disasterId, TEST_ADMIN_ID); // BR-05
+    response.json({ disasterId, message: 'Report verified.', alert });
   } catch (error) {
     next(error);
   }
