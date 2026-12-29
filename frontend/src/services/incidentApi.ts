@@ -180,3 +180,8 @@ export async function getDisaster(id: number): Promise<DisasterDetails> {
 export async function updateDisaster(id: number, disaster: IncidentReport): Promise<void> {
   await apiClient.put(`/incidents/disaster-records/${id}`, disaster);
 }
+
+// Moves a report to another disaster.
+export async function moveReport(reportId: number, disasterId: number): Promise<void> {
+  await apiClient.put(`/incidents/${reportId}/disaster`, { disasterId });
+}

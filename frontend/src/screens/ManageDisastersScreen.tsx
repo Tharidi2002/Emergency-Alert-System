@@ -1,19 +1,23 @@
 // The screen where the admin sees and edits the disasters and their reports (US-DR-005).
 
+import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
 import { DisasterForm } from '../components/DisasterForm';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
+import { MoveBox } from '../components/MoveBox';
 import { SeverityBadge } from '../components/SeverityBadge';
 import {
   getDisaster,
   getDisasters,
+  moveReport,
   updateDisaster,
   type DisasterDetails,
   type DisasterRecord,
   type IncidentReport,
+  type LinkedReport,
 } from '../services/incidentApi';
 
 const cardStyle = 'rounded-xl border border-slate-200 bg-white p-5';
@@ -25,6 +29,9 @@ export function ManageDisastersScreen(): React.JSX.Element {
   // The disaster that is open. null means the list is showing.
   const [opened, setOpened] = useState<DisasterDetails | null>(null);
   const [editing, setEditing] = useState(false); // True while the form is showing
+  // The report in the Move box. null means the box is closed.
+  const [moving, setMoving] = useState<LinkedReport | null>(null);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -50,8 +57,26 @@ export function ManageDisastersScreen(): React.JSX.Element {
     await updateDisaster(id, changes); // The form shows the message if this fails
     setEditing(false);
     setSuccess(`Disaster #${id} was updated.`);
+    await refresh(id);
+  }
 
-    // Load the new details for this page and for the list.
+  async function confirmMove(report: LinkedReport, from: number, to: number): Promise<void> {
+    setSending(true);
+    try {
+      await moveReport(report.id, to);
+      setSuccess(`Report #${report.id} was moved to disaster #${to}.`);
+      await refresh(from);
+    } catch (problem) {
+      const message = isAxiosError(problem) ? problem.response?.data?.error : undefined;
+      setError(message ?? 'Could not move the report. Please try again.');
+    } finally {
+      setSending(false);
+      setMoving(null);
+    }
+  }
+
+  // Loads the new details for this page and for the list.
+  async function refresh(id: number): Promise<void> {
     await openDisaster(id);
     await getDisasters()
       .then(setDisasters)
@@ -94,6 +119,7 @@ export function ManageDisastersScreen(): React.JSX.Element {
             disaster={opened}
             onBack={() => setOpened(null)}
             onEdit={() => setEditing(true)}
+            onMove={setMoving}
             onError={setError}
           />
         ) : (
@@ -136,6 +162,15 @@ export function ManageDisastersScreen(): React.JSX.Element {
         )}
       </ScrollView>
 
+      {opened && moving && (
+        <MoveBox
+          reportName={moving.name}
+          disasters={disasters?.filter((disaster) => disaster.id !== opened.id) ?? []}
+          sending={sending}
+          onCancel={() => setMoving(null)}
+          onConfirm={(disasterId) => confirmMove(moving, opened.id, disasterId)}
+        />
+      )}
       <MessageBox
         type="error"
         title="Something went wrong"
@@ -168,11 +203,18 @@ interface DisasterPageProps {
   disaster: DisasterDetails;
   onBack: () => void;
   onEdit: () => void;
+  onMove: (report: LinkedReport) => void;
   onError: (message: string) => void;
 }
 
 // Shows one disaster and all the reports that belong to it.
-function DisasterPage({ disaster, onBack, onEdit, onError }: DisasterPageProps): React.JSX.Element {
+function DisasterPage({
+  disaster,
+  onBack,
+  onEdit,
+  onMove,
+  onError,
+}: DisasterPageProps): React.JSX.Element {
   const hasLocation = disaster.latitude !== null && disaster.longitude !== null;
 
   return (
@@ -218,6 +260,13 @@ function DisasterPage({ disaster, onBack, onEdit, onError }: DisasterPageProps):
           </Text>
           <Text className="mt-3 text-sm text-slate-700">{report.description}</Text>
           <EvidenceList incidentId={report.id} onError={onError} />
+          <Pressable
+            role="button"
+            onPress={() => onMove(report)}
+            className="mt-4 self-end rounded-lg border border-navy bg-white px-5 py-2"
+          >
+            <Text className="font-bold text-navy">Move</Text>
+          </Pressable>
         </View>
       ))}
     </>

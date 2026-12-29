@@ -135,3 +135,22 @@ export async function updateDisaster(disasterId: number, changes: NewDisaster): 
     throw new IncidentError('Disaster type or severity level is not valid.', 400);
   }
 }
+
+// Moves a report to another disaster, for example when it was linked to the wrong one.
+export async function moveReport(
+  reportId: number,
+  disasterId: number,
+  adminId: number,
+): Promise<void> {
+  await getDisaster(disasterId); // Stops here with an error if the disaster does not exist
+
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE disaster_incidents
+     SET DI_ID = ?, AttachedBy = ?, AttachedAt = CURRENT_TIMESTAMP
+     WHERE IN_ID = ? AND DI_ID <> ?`,
+    [disasterId, adminId, reportId, disasterId],
+  );
+  if (result.affectedRows === 0) {
+    throw new IncidentError('This report is not verified yet, or it is already there.', 409);
+  }
+}

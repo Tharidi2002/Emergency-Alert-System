@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import { readFile } from '../../services/fileStorage';
-import { createDisaster, getDisaster, getDisasters, updateDisaster } from './disaster.service';
+import {
+  createDisaster,
+  getDisaster,
+  getDisasters,
+  moveReport,
+  updateDisaster,
+} from './disaster.service';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import { getAdminNotifications, markViewed, notifyAdmins } from './incident.notifications';
 import {
@@ -315,6 +321,27 @@ export async function editDisaster(
   try {
     await updateDisaster(Number(request.params.id), result.incident);
     response.json({ message: 'Disaster updated.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Moves a report to another disaster.
+// TEMPORARY: anyone can use this. Only admins should, once login is ready.
+export async function changeReportDisaster(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  const disasterId: unknown = request.body.disasterId;
+  if (typeof disasterId !== 'number' || !Number.isInteger(disasterId)) {
+    response.status(400).json({ error: 'Please choose a disaster.' });
+    return;
+  }
+
+  try {
+    await moveReport(Number(request.params.id), disasterId, TEST_ADMIN_ID);
+    response.json({ message: 'Report moved.' });
   } catch (error) {
     next(error);
   }

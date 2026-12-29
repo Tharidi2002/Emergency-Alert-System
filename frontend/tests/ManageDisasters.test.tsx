@@ -81,3 +81,18 @@ it('shows a message box when the disasters cannot be loaded', async () => {
 
   expect(await screen.findByText(/Could not load the disasters/)).toBeTruthy();
 });
+
+it('moves a report to another disaster', async () => {
+  mockApi.getDisasters.mockResolvedValue([disaster, { ...disaster, id: 4, name: 'Kandy Flood' }]);
+  mockApi.moveReport.mockResolvedValue(undefined);
+  render(<ManageDisastersScreen />);
+
+  fireEvent.press(await screen.findByText('Colombo Flood'));
+  fireEvent.press(await screen.findByText('Move'));
+  expect(screen.queryByText('#3 Colombo Flood')).toBeNull(); // It is already there
+  fireEvent.press(screen.getByText('#4 Kandy Flood'));
+  fireEvent.press(screen.getByText('Confirm'));
+
+  expect(await screen.findByText('Report #5 was moved to disaster #4.')).toBeTruthy();
+  expect(mockApi.moveReport).toHaveBeenCalledWith(5, 4);
+});

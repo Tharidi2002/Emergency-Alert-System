@@ -104,3 +104,49 @@ describe('Edit a disaster', () => {
     expect(findUpdate()).toBeUndefined();
   });
 });
+
+describe('Move a report to another disaster', () => {
+  // Answers for the move. "moved" is how many rows the database changed.
+  function answerWith(moved: number): void {
+    mockQuery.mockImplementation(async (sql) => {
+      if (sql.includes('UPDATE disaster_incidents')) return [{ affectedRows: moved }];
+      if (sql.includes('JOIN incidents')) return [[]];
+      return [disasterExists ? [disaster] : []];
+    });
+  }
+
+  function findMove(): unknown[] | undefined {
+    return mockQuery.mock.calls.find(([sql]) => sql.includes('UPDATE disaster_incidents'));
+  }
+
+  it('moves the report', async () => {
+    answerWith(1);
+    const response = await request(app).put('/api/incidents/5/disaster').send({ disasterId: 3 });
+
+    expect(response.status).toBe(200);
+    // The order is: new disaster, admin, report, new disaster.
+    expect(findMove()?.[1]).toEqual([3, 2, 5, 3]);
+  });
+
+  it('refuses a report that is not verified, or is already there', async () => {
+    answerWith(0);
+    const response = await request(app).put('/api/incidents/5/disaster').send({ disasterId: 3 });
+
+    expect(response.status).toBe(409);
+  });
+
+  it('does not move a report to a disaster that does not exist', async () => {
+    disasterExists = false;
+    answerWith(1);
+    const response = await request(app).put('/api/incidents/5/disaster').send({ disasterId: 99 });
+
+    expect(response.status).toBe(404);
+    expect(findMove()).toBeUndefined();
+  });
+
+  it('asks for a disaster if none is chosen', async () => {
+    const response = await request(app).put('/api/incidents/5/disaster').send({});
+
+    expect(response.status).toBe(400);
+  });
+});
