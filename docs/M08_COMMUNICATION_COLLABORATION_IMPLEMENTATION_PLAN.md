@@ -1214,21 +1214,32 @@ This section turns the 15 stage summaries above into the actual implementation s
 
 ### Stage 4 - Disaster Chat Room Lifecycle: Do This in Order
 
-1. Implement `findRoomByDisasterId` using `disaster_chat_info.DI_ID`; select `DCI_ID`, `DI_ID`, `StartedAt`, and `EndedAt`.
-2. Implement `findDisasterById` using only `disasters.DI_ID` for existence validation.
-3. Implement `createRoom` using `DI_ID`; let the database generate `DCI_ID`, set `StartedAt = CURRENT_TIMESTAMP`, and set `EndedAt = NULL`.
-4. Implement `getOrCreateRoom`: validate disaster, select existing room, insert only if absent.
+1. Implement `findChatRoomByDisasterId` using `disaster_chat_info.DI_ID`; select `DCI_ID`, `DI_ID`, `StartedAt`, and `EndedAt`.
+2. Reuse Stage 3's `disasterExists` lookup, which selects only `disasters.DI_ID`, for parent validation.
+3. Implement `getOrCreateChatRoomForFirstMessage` using `DI_ID`; let the database generate `DCI_ID`, set `StartedAt = CURRENT_TIMESTAMP`, and set `EndedAt = NULL`.
+4. Validate the disaster, select an existing room, and insert only if absent.
 5. Handle concurrent calls: rely on unique `DI_ID`; if an insert loses a duplicate-key race, re-read and return the already-created room.
-6. Implement explicit room closure with a conditional update on `DCI_ID` and `EndedAt IS NULL`. Do not change the disaster status.
-7. Confirm whether an HTTP read should create a room or whether a separate create-on-first-message workflow is preferred. Document the selected behavior before enabling writes; do not silently create rooms on every GET.
+6. Implement `closeChatRoom` with a conditional update on `DCI_ID` and `EndedAt IS NULL`. Do not change the disaster status.
+7. Keep `GET /disasters/:diId/chat` read-only. Create an absent room only from the first-message flow; do not create rooms on GET.
 
 **Stage 4 tests and gate**
 
-- Create `backend/tests/communication/chat-room.test.ts`.
-- Test missing disaster, first room creation, existing room, duplicate-key race, open room, already-closed room, close-once behavior, and history remains readable after closure.
+- Add `backend/tests/communication.chat-room.test.ts` under the existing `backend/tests/` folder.
+- Test missing disaster, first room creation, existing room, duplicate-key race, open room, already-closed room, close-once behavior, closed-room message rejection, and history remains readable after closure.
 - Assert room insert includes `DI_ID` and does not provide an invented timestamp or unrelated columns.
-- Run `cd backend; npx jest tests/communication/chat-room.test.ts --runInBand`.
+- Run `cd backend; npx jest tests/communication.chat-room.test.ts --runInBand`.
 - Use only mocked DB data. If a persistence test is needed, use a dedicated test/staging DB and an approved test disaster; never shared production.
+
+**Stage 4 execution record**
+
+- Status: complete.
+- Repository: `findChatRoomByDisasterId`, `findChatRoomById`, `getOrCreateChatRoomForFirstMessage`, and `closeChatRoom` use the existing shared DB helper and bound IDs. Room inserts write only `DI_ID`, `StartedAt`, and `EndedAt`; room closure updates only `EndedAt`.
+- Service/API: `GET /api/m08/disasters/:diId/chat` validates the disaster and returns its room without creating one. Missing disasters and rooms produce safe 404 domain errors. A reusable open-room check rejects closed rooms with 409 for the Stage 5 send flow.
+- Behavior decision: GET is read-only; Stage 5's first-message flow will create a room if needed. Concurrent creation re-reads the unique-`DI_ID` room rather than making a duplicate.
+- Tests: `backend/tests/communication.chat-room.test.ts` covers parent missing, lookup, lazy creation, existing room, unique-key race, insert failure, close/idempotent close, retained room history, and open/closed behavior. `backend/tests/communication.routes.test.ts` covers GET success and 404 responses and ensures GET does not insert.
+- Validation: focused Stage 4 tests passed (24 tests across the room and route suites); `cd backend; npm test` passed (60 tests across 5 suites); `cd backend; npm run build` passed; `cd backend; npm run lint` passed; Prettier check passed for the new service and Stage 4 test files; `git diff --check` passed.
+- Database impact: all Stage 4 queries mocked in tests; no live shared-DB connection or row write; no schema change.
+- Git impact: stayed on `tharidi`; no commit or push.
 
 ### Stage 5 - Chat Message Send and History: Do This in Order
 

@@ -13,7 +13,10 @@ import type {
   NotificationEvent,
   NotificationResponse,
 } from './communication.types';
-import { parsePositiveId } from './communication.validation';
+import {
+  CommunicationReferenceNotFoundError,
+  parsePositiveId,
+} from './communication.validation';
 
 export type DatabaseId = number | string;
 export type DatabaseDateTime = Date | string;
@@ -69,6 +72,8 @@ export interface DeviceRow {
   CreatedAt: DatabaseDateTime;
   LastSeenAt: DatabaseDateTime;
 }
+
+type MysqlRow<T> = T & mysql.RowDataPacket;
 
 export class CommunicationRepositoryError extends Error {
   readonly statusCode = 500;
@@ -217,4 +222,84 @@ export function chatRoomExists(chatRoomId: unknown): Promise<boolean> {
     'SELECT DCI_ID FROM disaster_chat_info WHERE DCI_ID = ? LIMIT 1',
     chatRoomId,
   );
+}
+
+export async function findChatRoomByDisasterId(
+  disasterId: unknown,
+): Promise<ChatRoomResponse | null> {
+  const id = parsePositiveId(disasterId);
+  const rows = await queryCommunicationDatabase<MysqlRow<ChatRoomRow>[]>(
+    'SELECT DCI_ID, DI_ID, StartedAt, EndedAt FROM disaster_chat_info WHERE DI_ID = ? LIMIT 1',
+    [id],
+  );
+  return rows[0] ? mapChatRoomRow(rows[0]) : null;
+}
+
+export async function findChatRoomById(chatRoomId: unknown): Promise<ChatRoomResponse | null> {
+  const id = parsePositiveId(chatRoomId);
+  const rows = await queryCommunicationDatabase<MysqlRow<ChatRoomRow>[]>(
+    'SELECT DCI_ID, DI_ID, StartedAt, EndedAt FROM disaster_chat_info WHERE DCI_ID = ? LIMIT 1',
+    [id],
+  );
+  return rows[0] ? mapChatRoomRow(rows[0]) : null;
+}
+
+// Create the room only when a caller is about to send the first message; reads stay side-effect free.
+export async function getOrCreateChatRoomForFirstMessage(
+  disasterId: unknown,
+): Promise<ChatRoomResponse> {
+  const id = parsePositiveId(disasterId);
+  if (!(await disasterExists(id))) {
+    throw new CommunicationReferenceNotFoundError();
+  }
+
+  const existingRoom = await findChatRoomByDisasterId(id);
+  if (existingRoom) {
+    return existingRoom;
+  }
+
+  try {
+    await queryCommunicationDatabase<mysql.ResultSetHeader>(
+      'INSERT INTO disaster_chat_info (DI_ID, StartedAt, EndedAt) VALUES (?, CURRENT_TIMESTAMP, NULL)',
+      [id],
+    );
+  } catch (insertError) {
+    // DI_ID is unique; if another request created the room first, reuse that row.
+    const roomCreatedByConcurrentRequest = await findChatRoomByDisasterId(id);
+    if (roomCreatedByConcurrentRequest) {
+      return roomCreatedByConcurrentRequest;
+    }
+    throw insertError;
+  }
+
+  const createdRoom = await findChatRoomByDisasterId(id);
+  if (!createdRoom) {
+    throw new CommunicationRepositoryError();
+  }
+  return createdRoom;
+}
+
+export async function closeChatRoom(chatRoomId: unknown): Promise<ChatRoomResponse> {
+  const id = parsePositiveId(chatRoomId);
+  const existingRoom = await findChatRoomById(id);
+  if (!existingRoom) {
+    throw new CommunicationReferenceNotFoundError();
+  }
+  if (existingRoom.endedAt !== null) {
+    return existingRoom;
+  }
+
+  await queryCommunicationDatabase<mysql.ResultSetHeader>(
+    'UPDATE disaster_chat_info SET EndedAt = CURRENT_TIMESTAMP WHERE DCI_ID = ? AND EndedAt IS NULL',
+    [id],
+  );
+
+  const closedRoom = await findChatRoomById(id);
+  if (!closedRoom) {
+    throw new CommunicationRepositoryError();
+  }
+  if (closedRoom.endedAt === null) {
+    throw new CommunicationRepositoryError();
+  }
+  return closedRoom;
 }

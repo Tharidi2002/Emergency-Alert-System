@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import { communicationNotImplemented } from './communication.controller';
+import {
+  communicationNotImplemented,
+  getDisasterChatRoom,
+} from './communication.controller';
 
 const communicationRouter = Router();
 
-// Register the agreed endpoints now so the route contract can be tested before
-// database and business behavior are added in later stages.
-communicationRouter.get('/disasters/:diId/chat', communicationNotImplemented);
+// Keep future M08 endpoints registered while their feature stages implement behavior.
+communicationRouter.get('/disasters/:diId/chat', getDisasterChatRoom);
 communicationRouter.post('/disasters/:diId/chat/messages', communicationNotImplemented);
 communicationRouter.get('/disasters/:diId/chat/messages', communicationNotImplemented);
 communicationRouter.post('/announcements', communicationNotImplemented);
