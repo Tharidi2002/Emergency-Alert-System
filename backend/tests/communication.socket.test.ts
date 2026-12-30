@@ -5,10 +5,16 @@ import { executeDatabaseQuery } from '../src/config/db';
 import {
   attachCommunicationSocket,
   closeCommunicationSocket,
+  publishAnnouncement,
   publishChatMessage,
+  publishNotification,
 } from '../src/modules/communication/communication.socket';
 import { env } from '../src/config/env';
-import type { ChatMessageResponse } from '../src/modules/communication/communication.types';
+import type {
+  AnnouncementResponse,
+  ChatMessageResponse,
+  NotificationResponse,
+} from '../src/modules/communication/communication.types';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -19,6 +25,7 @@ jest.mock('socket.io', () => ({
   Server: jest.fn().mockImplementation(() => ({
     use: jest.fn(),
     on: jest.fn(),
+    emit: jest.fn(),
     to: jest.fn(() => ({ emit: jest.fn() })),
     close: jest.fn((callback: () => void) => callback()),
   })),
@@ -31,6 +38,7 @@ const originalNodeEnv = env.NODE_ENV;
 interface FakeIoServer {
   use: jest.Mock;
   on: jest.Mock;
+  emit: jest.Mock;
   to: jest.Mock;
   close: jest.Mock;
 }
@@ -98,6 +106,33 @@ describe('M08 Socket.IO communication server', () => {
     );
     expect(socket.data.userId).toBe(7);
     expect(next).toHaveBeenCalledWith();
+  });
+
+  it('joins each authenticated socket to only its server-derived user room', () => {
+    env.NODE_ENV = 'development';
+    attachCommunicationSocket(createServer());
+    const { socket } = createFakeSocket();
+    socket.data.userId = 7;
+
+    getConnectionHandler(getFakeIo())(socket);
+
+    expect(socket.join).toHaveBeenCalledWith('user:7');
+  });
+
+  it('rejoins the server-derived user room on a new connection', () => {
+    env.NODE_ENV = 'development';
+    attachCommunicationSocket(createServer());
+    const connectionHandler = getConnectionHandler(getFakeIo());
+    const first = createFakeSocket();
+    const second = createFakeSocket();
+    first.socket.data.userId = 7;
+    second.socket.data.userId = 7;
+
+    connectionHandler(first.socket);
+    connectionHandler(second.socket);
+
+    expect(first.socket.join).toHaveBeenCalledWith('user:7');
+    expect(second.socket.join).toHaveBeenCalledWith('user:7');
   });
 
   it('rejects socket connections when development identity is missing or disabled', async () => {
@@ -198,5 +233,69 @@ describe('M08 Socket.IO communication server', () => {
 
     expect(fakeIo.to).toHaveBeenCalledWith('disaster:5');
     expect(fakeIo.to.mock.results[0].value.emit).toHaveBeenCalledWith('chat:new-message', message);
+  });
+
+  it('publishes a committed notification once to each matching user room', async () => {
+    attachCommunicationSocket(createServer());
+    const fakeIo = getFakeIo();
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([
+      createDbRow({ U_ID: 7 }),
+      createDbRow({ U_ID: 8 }),
+    ]);
+    const notification: NotificationResponse = {
+      nfId: 52,
+      createdBy: 7,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      message: 'Targeted notice',
+      event: 'Announcement',
+      anId: null,
+      diId: null,
+      inId: null,
+      audiences: ['Civilian'],
+    };
+
+    await publishNotification(notification);
+
+    expect(fakeIo.to).toHaveBeenCalledWith('user:7');
+    expect(fakeIo.to).toHaveBeenCalledWith('user:8');
+    expect(fakeIo.to).not.toHaveBeenCalledWith('user:999');
+  });
+
+  it('broadcasts an accepted global announcement to authenticated sockets', () => {
+    attachCommunicationSocket(createServer());
+    const fakeIo = getFakeIo();
+    const announcement: AnnouncementResponse = {
+      anId: 41,
+      createdBy: 7,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      title: 'Emergency update',
+      message: 'Teams are responding.',
+      isActive: true,
+      expiresAt: null,
+    };
+
+    publishAnnouncement(announcement);
+
+    expect(fakeIo.emit).toHaveBeenCalledWith('announcement:new', announcement);
+  });
+
+  it('does not emit a notification event after recipient lookup fails', async () => {
+    attachCommunicationSocket(createServer());
+    const fakeIo = getFakeIo();
+    mockExecuteDatabaseQuery.mockRejectedValueOnce(new Error('database detail'));
+    const notification: NotificationResponse = {
+      nfId: 52,
+      createdBy: 7,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      message: 'Targeted notice',
+      event: 'Announcement',
+      anId: null,
+      diId: null,
+      inId: null,
+      audiences: ['Civilian'],
+    };
+
+    await expect(publishNotification(notification)).rejects.toBeInstanceOf(Error);
+    expect(fakeIo.to).not.toHaveBeenCalled();
   });
 });

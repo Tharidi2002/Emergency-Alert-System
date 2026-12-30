@@ -31,3 +31,15 @@ foreign-key fields as read markers, or delete notifications to simulate
 reading. Announcement read receipts are a separate feature and do not imply
 notification read tracking. The frontend should label notification read and
 delivery state as "not tracked" until an approved schema contract exists.
+
+## M08 Socket.IO delivery
+
+Socket clients authenticate with the development identity only while the
+development shim is enabled. The server derives `user:<U_ID>` rooms from that
+identity and does not accept client-selected user rooms. Disaster chat rooms
+remain scoped by validated disaster ID.
+
+`announcement:new` is emitted for committed global announcements.
+`notification:new` is emitted only to exact-role or `All` recipients based on
+the committed notification audience. Socket delivery is not durable; HTTP
+polling remains the source-of-truth fallback.

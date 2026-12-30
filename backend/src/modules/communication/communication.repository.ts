@@ -339,6 +339,35 @@ export async function findNotificationsForAudience(
   return rows.map((row) => mapNotificationRow(row, mapNotificationAudienceList(row.AudienceTypes)));
 }
 
+export async function findNotificationRecipientIds(
+  audiences: NotificationAudience[],
+): Promise<number[]> {
+  if (audiences.length === 0) {
+    throw new CommunicationRepositoryError();
+  }
+
+  const supportedAudiences = audiences.every(isNotificationAudience);
+  if (!supportedAudiences) {
+    throw new CommunicationRepositoryError();
+  }
+
+  // All includes every existing user. Role audiences use exact user_info role matches only.
+  if (audiences.includes('All')) {
+    const rows = await queryCommunicationDatabase<MysqlRow<{ U_ID: DatabaseId }>[]>(
+      'SELECT U_ID FROM users',
+    );
+    return [...new Set(rows.map((row) => mapDatabaseId(row.U_ID)))];
+  }
+
+  const rows = await queryCommunicationDatabase<MysqlRow<{ U_ID: DatabaseId }>[]>(
+    `SELECT DISTINCT u.U_ID FROM users u INNER JOIN user_info ui ON ui.U_ID = u.U_ID WHERE ui.UserType IN (${audiences
+      .map(() => '?')
+      .join(', ')})`,
+    audiences,
+  );
+  return [...new Set(rows.map((row) => mapDatabaseId(row.U_ID)))];
+}
+
 async function referenceExists(sql: string, value: unknown): Promise<boolean> {
   const id = parsePositiveId(value);
   const rows = await queryCommunicationDatabase<mysql.RowDataPacket[]>(sql, [id]);

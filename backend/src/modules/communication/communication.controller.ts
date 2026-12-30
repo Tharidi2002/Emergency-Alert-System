@@ -14,7 +14,11 @@ import {
   readDisasterChatRoom,
   sendDisasterChatMessage,
 } from './communication.service';
-import { publishChatMessage } from './communication.socket';
+import {
+  publishAnnouncement,
+  publishChatMessage,
+  publishNotification,
+} from './communication.socket';
 import { parsePositiveId } from './communication.validation';
 
 class DevelopmentIdentityRequiredError extends Error {
@@ -98,6 +102,8 @@ export async function postAnnouncement(
   try {
     const creatorId = getDevelopmentUserId(request);
     const announcement = await createAnnouncement(creatorId, request.body);
+    // Emit only after the insert has committed and the HTTP service returned the DTO.
+    publishAnnouncement(announcement);
     response.status(201).json(announcement);
   } catch (error) {
     next(error);
@@ -170,6 +176,8 @@ export async function postNotification(
   try {
     const creatorId = getDevelopmentUserId(request);
     const notification = await createNotification(creatorId, request.body);
+    // Await audience lookup before responding so delivery is based on committed data.
+    await publishNotification(notification);
     response.status(201).json(notification);
   } catch (error) {
     next(error);

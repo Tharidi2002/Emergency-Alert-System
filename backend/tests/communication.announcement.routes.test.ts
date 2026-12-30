@@ -16,6 +16,12 @@ jest.mock('../src/config/db', () => ({
   closeDatabase: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../src/modules/communication/communication.socket', () => ({
+  publishAnnouncement: jest.fn(),
+  publishChatMessage: jest.fn(),
+  publishNotification: jest.fn(),
+}));
+
 jest.mock('../src/modules/communication/communication.service', () => ({
   readDisasterChatRoom: jest.fn(),
   readDisasterChatHistory: jest.fn(),

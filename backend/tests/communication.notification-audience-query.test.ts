@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2/promise';
 import { executeDatabaseQuery } from '../src/config/db';
 import {
   CommunicationRepositoryError,
+  findNotificationRecipientIds,
   findNotificationUserRole,
   findNotificationsForAudience,
 } from '../src/modules/communication/communication.repository';
@@ -114,6 +115,41 @@ describe('M08 notification audience repository', () => {
     mockExecuteDatabaseQuery.mockResolvedValueOnce([notificationRow(10, 'Unexpected_Role')]);
 
     await expect(findNotificationsForAudience('Civilian', 0, 10)).rejects.toBeInstanceOf(
+      CommunicationRepositoryError,
+    );
+  });
+
+  it('returns every user ID for All without role matching', async () => {
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([
+      createDbRow({ U_ID: 7 }),
+      createDbRow({ U_ID: 8 }),
+      createDbRow({ U_ID: 7 }),
+    ]);
+
+    await expect(findNotificationRecipientIds(['All'])).resolves.toEqual([7, 8]);
+    expect(mockExecuteDatabaseQuery.mock.calls[0][0]).toBe('SELECT U_ID FROM users');
+  });
+
+  it('returns exact-role recipient IDs and excludes nonmatching profiles', async () => {
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([
+      createDbRow({ U_ID: 7 }),
+      createDbRow({ U_ID: 8 }),
+    ]);
+
+    await expect(
+      findNotificationRecipientIds(['Administrator', 'Civilian']),
+    ).resolves.toEqual([7, 8]);
+    expect(mockExecuteDatabaseQuery.mock.calls[0][0]).toContain(
+      'WHERE ui.UserType IN (?, ?)',
+    );
+    expect(mockExecuteDatabaseQuery.mock.calls[0][1]).toEqual([
+      'Administrator',
+      'Civilian',
+    ]);
+  });
+
+  it('rejects an empty or unsupported recipient audience', async () => {
+    await expect(findNotificationRecipientIds([])).rejects.toBeInstanceOf(
       CommunicationRepositoryError,
     );
   });

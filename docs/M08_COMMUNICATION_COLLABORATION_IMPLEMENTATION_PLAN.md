@@ -1082,6 +1082,19 @@ Deliver accepted notifications and announcements to relevant realtime users.
 
 - Realtime notification and announcement behavior is consistent with database records.
 
+### Stage 13 Execution Record
+
+- Status: backend realtime announcement/notification delivery implemented and development-mode verified.
+- Socket identity: each authenticated socket automatically joins only `user:<U_ID>` derived from the backend identity. Arbitrary client-selected user rooms are not accepted. Disaster chat room joins remain validated by disaster ID.
+- Notification delivery: `notification:new` is emitted only after committed notification/audience data is available. Recipient IDs are resolved through exact `user_info.UserType` matches plus `All`; no role is implicitly elevated.
+- Announcement delivery: `announcement:new` is emitted once for committed global announcements. The current announcement schema has no audience field.
+- Fallback and chat: HTTP notification/announcement APIs remain available for polling. Chat message delivery remains unchanged and no chat-message notification is emitted without the missing message association.
+- Comments: added short English comments around server-derived user rooms, committed notification delivery, audience lookup, global announcement behavior, and reconnect room membership.
+- Automated validation: backend passed (197 tests across 18 suites); focused realtime/audience tests passed (39 tests across 4 suites); backend build/lint passed. Frontend passed (8 tests across 2 suites), lint, and type-check.
+- Live database health: `npm run test:db-live` was attempted but MySQL returned `ETIMEDOUT`. No live data insert or live Socket smoke was performed. Unit tests cover transaction success/failure, recipient filtering, reconnect, and event emission.
+- Database impact: no schema/table/type changes and no live row updates/deletes.
+- Git impact: no commit or push.
+
 ---
 
 ## Stage 14: Frontend Integration

@@ -1,14 +1,27 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { env } from '../../config/env';
-import { disasterExists, findChatRoomByDisasterId, userExists } from './communication.repository';
-import type { ChatMessageResponse } from './communication.types';
+import {
+  disasterExists,
+  findChatRoomByDisasterId,
+  findNotificationRecipientIds,
+  userExists,
+} from './communication.repository';
+import type {
+  AnnouncementResponse,
+  ChatMessageResponse,
+  NotificationResponse,
+} from './communication.types';
 import { parsePositiveId, requireExistingReference } from './communication.validation';
 
 type SocketAcknowledgement = (result: { ok: boolean; error?: string }) => void;
 
 function disasterRoomName(disasterId: number): string {
   return `disaster:${disasterId}`;
+}
+
+function userRoomName(userId: number): string {
+  return `user:${userId}`;
 }
 
 function readDisasterId(payload: unknown): number {
@@ -84,6 +97,12 @@ export function attachCommunicationSocket(httpServer: HttpServer): Server {
   });
 
   io.on('connection', (socket) => {
+    const userId = socket.data.userId as number | undefined;
+    if (Number.isSafeInteger(userId) && (userId as number) > 0) {
+      // The server derives this room from the authenticated identity; clients cannot select it.
+      void socket.join(userRoomName(userId as number));
+    }
+
     // Clients may join/leave only a room name derived from a validated disaster ID.
     socket.on('chat:join', (payload: unknown, acknowledge?: SocketAcknowledgement) => {
       void joinDisasterRoom(socket, payload, acknowledge);
@@ -104,6 +123,27 @@ export function publishChatMessage(disasterId: unknown, message: ChatMessageResp
 
   const id = parsePositiveId(disasterId);
   communicationIo.to(disasterRoomName(id)).emit('chat:new-message', message);
+}
+
+export async function publishNotification(notification: NotificationResponse): Promise<void> {
+  if (!communicationIo) {
+    throw new Error('Communication Socket.IO server has not been initialized.');
+  }
+
+  // Recheck the committed audience policy and emit only to server-derived user rooms.
+  const recipientIds = await findNotificationRecipientIds(notification.audiences);
+  for (const recipientId of recipientIds) {
+    communicationIo.to(userRoomName(recipientId)).emit('notification:new', notification);
+  }
+}
+
+export function publishAnnouncement(announcement: AnnouncementResponse): void {
+  if (!communicationIo) {
+    throw new Error('Communication Socket.IO server has not been initialized.');
+  }
+
+  // Announcements are global in the current schema, so emit only to authenticated sockets.
+  communicationIo.emit('announcement:new', announcement);
 }
 
 export function closeCommunicationSocket(onClosed: () => void): void {
