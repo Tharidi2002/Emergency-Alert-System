@@ -1153,6 +1153,19 @@ Do not expose:
 
 - M08 frontend uses only the documented API and Socket contracts.
 
+### Stage 14 Execution Record
+
+- Status: frontend integration implemented and verified.
+- UI: added a tabbed communication screen for chat, announcements, notification list, and device registration. Existing status navigation remains available. Chat supports disaster-ID lookup, message composition, loading/empty/error states, and message deduplication.
+- API integration: added a dedicated typed communication API service for chat, announcements, read actions, notifications, and device registration. It uses the existing Axios client and development identity header until shared authentication is integrated.
+- Realtime integration: chat uses the existing disaster Socket service with reconnect join and HTTP history fallback. Announcements and notifications use a dedicated Socket/polling fallback service and deduplicate repeated events.
+- Notification gap: the UI explicitly shows notification read/delivery as "not tracked"; it does not fabricate persisted read state.
+- Device security: device tokens are collected through a secure text field and sent only in the registration request. Tokens are not included in hooks, DTO responses, logs, or UI success state.
+- Comments: added short English comments around development identity, secure token handling, realtime deduplication, polling fallback, and notification read-state gaps.
+- Automated validation: frontend 15 tests across 4 suites passed, including communication API and screen states; frontend lint and TypeScript type-check passed. Backend 197 tests / 18 suites and backend build/lint passed.
+- Database impact: no schema/table/type changes and no live data writes from frontend integration.
+- Git impact: no commit or push.
+
 ---
 
 ## Stage 15: Authorization Integration and Final Verification
