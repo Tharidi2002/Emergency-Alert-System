@@ -5,8 +5,14 @@ import { FirebaseError, getApp, getApps, initializeApp } from 'firebase/app';
 
 import { initializeAuth, getAuth, browserLocalPersistence } from 'firebase/auth';
 
-// @ts-expect-error Firebase 13.5.1 React Native export is missing
-// from the public TypeScript declarations.
+// Issue: Firebase 13.5.1 React Native persistence export was missing from public declarations.
+// The runtime export remains required, so this suppression documents the declaration mismatch.
+/*
+// @ts-expect-error Firebase 13.5.1 React Native export is missing from public TypeScript declarations.
+import { getReactNativePersistence } from 'firebase/auth';
+*/
+// Issue: The fixed import retains the runtime export while documenting why the TypeScript mismatch exists.
+// @ts-expect-error Firebase 13.5.1 React Native export is missing from public TypeScript declarations.
 import { getReactNativePersistence } from 'firebase/auth';
 
 // Firebase project configuration

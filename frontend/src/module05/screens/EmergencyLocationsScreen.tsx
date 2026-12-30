@@ -29,10 +29,26 @@ export default function EmergencyLocationsScreen({
   }, []);
 
   const mapUrl = useMemo(() => {
+    // Issue: The first-record implementation omitted other emergency locations.
+    /*
     const first = markers[0];
     if (!first) return '';
     const delta = 0.06;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${first.longitude - delta}%2C${first.latitude - delta}%2C${first.longitude + delta}%2C${first.latitude + delta}&layer=mapnik&marker=${first.latitude}%2C${first.longitude}`;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=...`;
+    */
+    // Issue: The old embed calculated its bounding box and marker only from the first record.
+    // This fix includes all emergency coordinates in the bounding box.
+    if (markers.length === 0) return '';
+    const latitudes = markers.map((marker) => marker.latitude);
+    const longitudes = markers.map((marker) => marker.longitude);
+    const south = Math.min(...latitudes) - 0.06;
+    const west = Math.min(...longitudes) - 0.06;
+    const north = Math.max(...latitudes) + 0.06;
+    const east = Math.max(...longitudes) + 0.06;
+    const markerParameters = markers
+      .map((marker) => `marker=${marker.latitude}%2C${marker.longitude}`)
+      .join('&');
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${west}%2C${south}%2C${east}%2C${north}&layer=mapnik&${markerParameters}`;
   }, [markers]);
 
   return (

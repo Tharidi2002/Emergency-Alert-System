@@ -71,8 +71,25 @@ export default function LocationConsentScreen({
   };
 
   const saveManualLocation = async () => {
+    // Issue: Number("") and Number(" ") become zero, and valid zero coordinates were
+    // also at risk of a fallback check. This fix validates trimmed values before conversion.
+    /*
     const lat = Number(latitude);
     const lon = Number(longitude);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+      setPermissionError('Enter a valid latitude and longitude.');
+      return;
+    }
+    await onComplete(false, { latitude: lat, longitude: lon, source: 'Manual' });
+    */
+    const latText = latitude.trim();
+    const lonText = longitude.trim();
+    if (!latText || !lonText) {
+      setPermissionError('Enter a valid latitude and longitude.');
+      return;
+    }
+    const lat = Number(latText);
+    const lon = Number(lonText);
     if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
       setPermissionError('Enter a valid latitude and longitude.');
       return;
@@ -90,8 +107,10 @@ export default function LocationConsentScreen({
         </Text>
 
         <LocationMapPicker
-          latitude={Number(latitude) || 6.9271}
-          longitude={Number(longitude) || 79.8612}
+          // Issue: The previous || expression replaces valid zero coordinates with defaults.
+          // The fix validates blank input explicitly and preserves latitude/longitude zero.
+          latitude={latitude.trim() ? Number(latitude) : 6.9271}
+          longitude={longitude.trim() ? Number(longitude) : 79.8612}
           onChange={setMapLocation}
         />
         <Text className="mt-2 text-sm text-slate-500">Tap the map or drag the pin to choose a location.</Text>

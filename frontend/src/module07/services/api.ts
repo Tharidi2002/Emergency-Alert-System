@@ -66,10 +66,29 @@ apiClient.interceptors.request.use(async (config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
+    /*
     if (error.response?.status === 401) await clearStoredSession();
+    return Promise.reject(error);
+    */
+    // Issue: A 401 only cleared storage; mounted React state could remain authenticated.
+    // This fix clears storage and notifies the app to reset its in-memory session.
+    if (error.response?.status === 401) {
+      await clearStoredSession();
+      authExpiredListeners.forEach((listener) => listener());
+    }
     return Promise.reject(error);
   },
 );
+
+type AuthExpiredListener = () => void;
+const authExpiredListeners = new Set<AuthExpiredListener>();
+
+export function subscribeAuthExpired(listener: AuthExpiredListener): () => void {
+  // Issue: There was no app-level subscription for 401 session expiry.
+  // This fix provides one listener for App.tsx to clear session UI state.
+  authExpiredListeners.add(listener);
+  return () => authExpiredListeners.delete(listener);
+}
 
 export async function saveSession(session: UserSession): Promise<void> {
   await AsyncStorage.multiSet([
@@ -81,7 +100,30 @@ export async function saveSession(session: UserSession): Promise<void> {
 export async function getStoredSession(): Promise<UserSession | null> {
   const value = await AsyncStorage.getItem(SESSION_KEY);
   if (!value) return null;
-  try { return JSON.parse(value) as UserSession; } catch { await clearStoredSession(); return null; }
+  // Issue: JSON parsing alone did not verify that persisted session fields existed.
+  // This fix validates the runtime shape and clears malformed session data.
+  try {
+    /*
+    return JSON.parse(value) as UserSession;
+    */
+    const parsed = JSON.parse(value) as Partial<UserSession>;
+    if (
+      typeof parsed.accessToken !== 'string' ||
+      typeof parsed.mustResetPassword !== 'boolean' ||
+      typeof parsed.user?.userId !== 'number' ||
+      typeof parsed.user.username !== 'string' ||
+      typeof parsed.user.role !== 'string' ||
+      !['Administrator', 'Civilian', 'Government_Officer', 'Emergency_Team'].includes(parsed.user.role) ||
+      (parsed.user.authorityTypeId !== null && typeof parsed.user.authorityTypeId !== 'number')
+    ) {
+      await clearStoredSession();
+      return null;
+    }
+    return parsed as UserSession;
+  } catch {
+    await clearStoredSession();
+    return null;
+  }
 }
 
 export async function clearStoredSession(): Promise<void> {

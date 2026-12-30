@@ -28,7 +28,10 @@ export default function LocationMapPicker({ latitude, longitude, onChange }: Loc
     <View className="mt-5 h-64 overflow-hidden rounded-2xl border border-slate-200">
       <MapView
         style={{ width: '100%', height: '100%' }}
-        initialRegion={region}
+        // Issue: initialRegion does not recenter an existing native map when text inputs change.
+        // A controlled region makes coordinate updates visible to react-native-maps.
+        // Original prop: initialRegion={region}
+        region={region}
         onRegionChangeComplete={setRegion}
         onPress={(event) => handleCoordinateChange(event.nativeEvent.coordinate)}
         showsUserLocation

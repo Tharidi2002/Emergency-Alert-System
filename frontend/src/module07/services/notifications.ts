@@ -46,8 +46,18 @@ export async function registerForEmergencyNotifications(): Promise<void> {
         serviceWorkerRegistration: registration,
       });
       if (token) await registerDeviceToken(token, 'Web');
+
     } catch {
       // The app still works without push notifications.
+
+    /*
+    } catch {}
+    */
+    } catch (error) {
+      // Issue: The empty catch block silently hid web notification setup failures.
+      // This fix records the failure while preserving the optional notification behavior.
+      console.warn('Emergency notification registration failed.', error);
+
     }
     return;
   }
