@@ -1,5 +1,6 @@
 // Requests to the backend for incident reports.
 
+import { Platform } from 'react-native';
 import { apiClient } from '../module07/services/api';
 
 export interface Option {
@@ -80,14 +81,18 @@ export interface UploadFile {
   uri: string;
   mimeType?: string;
   fileName?: string | null;
+  type?: string | null; // "image" or "video"
 }
 
 // Sends one photo or video for a report that is already saved.
 export async function uploadEvidence(incidentId: number, file: UploadFile): Promise<void> {
-  const content = await (await fetch(file.uri)).blob();
+  // A browser sends the file itself. A phone gets the file's address, and sends it from there.
+  const content = Platform.OS === 'web' ? await (await fetch(file.uri)).blob() : { uri: file.uri };
   await apiClient.post(`/incidents/${incidentId}/attachments`, content, {
+    // Without this, axios changes the phone's file into text, and the photo is broken.
+    transformRequest: (data: unknown) => data,
     headers: {
-      'Content-Type': file.mimeType ?? content.type,
+      'Content-Type': file.mimeType ?? (file.type === 'video' ? 'video/mp4' : 'image/jpeg'),
       'X-File-Name': encodeURIComponent(file.fileName ?? 'file'),
     },
     timeout: 0, // A video can take a long time on a slow connection
