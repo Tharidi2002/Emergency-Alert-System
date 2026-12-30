@@ -9,26 +9,42 @@ export type AuthorityNotifier = (
   authorityId: number
 ) => Promise<void>;
 
+interface AuthorityConfirmation {
+  additionalIds: number[];
+  reviewedIds: number[];
+  confirmed: boolean;
+}
+
+export class StaleSelectionError extends Error {
+  constructor() {
+    super('Authority selection changed. Review the authorities again.');
+  }
+}
+
 export async function confirmAuthorityAllocation(
   disaster: VerifiedDisaster,
   authorities: Authority[],
-  additionalIds: number[],
-  confirmed: boolean,
+  { additionalIds, reviewedIds, confirmed }: AuthorityConfirmation,
   notify: AuthorityNotifier
 ): Promise<number[]> {
-  if (!confirmed) {
+  if (confirmed !== true) {
     throw new Error('Administrator confirmation is required.');
   }
 
-  const selected = selectAuthorities(disaster, authorities, additionalIds);
-
-  if (selected.length === 0) {
+  if (reviewedIds.length === 0) {
     throw new Error('No authorities selected.');
   }
 
-  for (const authority of selected) {
-    await notify(disaster.id, authority.id);
+  const selectedIds = selectAuthorities(disaster, authorities, additionalIds)
+    .map(authority => authority.id);
+  const reviewed = new Set(reviewedIds);
+  if (selectedIds.length !== reviewed.size || selectedIds.some(id => !reviewed.has(id))) {
+    throw new StaleSelectionError();
   }
 
-  return selected.map(authority => authority.id);
+  for (const id of selectedIds) {
+    await notify(disaster.id, id);
+  }
+
+  return selectedIds;
 }

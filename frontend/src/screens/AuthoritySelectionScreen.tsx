@@ -11,9 +11,15 @@ interface Suggestions {
   available: AuthorityOption[];
 }
 
+interface AuthorityConfirmation {
+  additionalIds: number[];
+  reviewedIds: number[];
+  confirmed: true;
+}
+
 interface Props {
   getSuggestions: (disasterId: number) => Promise<Suggestions>;
-  confirmAllocation: (disasterId: number, additionalIds: number[]) => Promise<number[]>;
+  confirmAllocation: (disasterId: number, selection: AuthorityConfirmation) => Promise<number[]>;
 }
 
 export function AuthoritySelectionScreen({
@@ -63,11 +69,22 @@ export function AuthoritySelectionScreen({
     if (!result || complete || busy) return;
     setBusy(true);
     try {
-      const ids = await confirmAllocation(Number(disasterId), additionalIds);
+      const ids = await confirmAllocation(Number(disasterId), {
+        additionalIds,
+        reviewedIds: [...result.suggested.map(item => item.id), ...additionalIds],
+        confirmed: true,
+      });
       setComplete(true);
       setMessage(`Confirmed authority IDs: ${ids.join(', ')}`);
-    } catch {
-      setMessage('Unable to confirm allocation.');
+    } catch (error) {
+      const conflict = error as { status?: number; response?: { status?: number } } | null;
+      if (conflict?.status === 409 || conflict?.response?.status === 409) {
+        setResult(null);
+        setAdditionalIds([]);
+        setMessage('Selection out of date. Tap Find authorities to review again.');
+      } else {
+        setMessage('Unable to confirm allocation.');
+      }
     } finally {
       setBusy(false);
     }

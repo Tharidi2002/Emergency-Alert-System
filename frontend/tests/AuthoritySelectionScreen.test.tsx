@@ -16,7 +16,7 @@ function setup(): {
       { id: 3, name: 'Police' },
     ],
   });
-  const confirmAllocation = jest.fn().mockResolvedValue([1, 2, 3]);
+  const confirmAllocation = jest.fn().mockResolvedValue([1, 2]);
 
   render(<AuthoritySelectionScreen
     getSuggestions={getSuggestions}
@@ -58,11 +58,42 @@ describe('AuthoritySelectionScreen', () => {
 
   it('confirms the selected authorities', async () => {
     const { confirmAllocation } = setup();
+    confirmAllocation.mockResolvedValueOnce([1, 2, 3]);
     await loadSuggestions();
     fireEvent.press(screen.getByText('Add Police'));
     fireEvent.press(screen.getByText('Confirm allocation'));
     expect(await screen.findByText('Confirmed authority IDs: 1, 2, 3')).toBeTruthy();
-    expect(confirmAllocation).toHaveBeenCalledWith(10, [3]);
+    expect(confirmAllocation).toHaveBeenCalledWith(10, {
+      additionalIds: [3], reviewedIds: [1, 2, 3], confirmed: true,
+    });
+  });
+
+  it('requires a fresh review and confirmation after a 409 conflict', async () => {
+    const { getSuggestions, confirmAllocation } = setup();
+    await loadSuggestions();
+    fireEvent.press(screen.getByText('Add Police'));
+    confirmAllocation.mockRejectedValueOnce({ response: { status: 409 } });
+    fireEvent.press(screen.getByText('Confirm allocation'));
+
+    expect(await screen.findByText(/Find authorities to review again/)).toBeTruthy();
+    expect(screen.queryByText('Confirm allocation')).toBeNull();
+    expect(screen.queryByText('Medical Services')).toBeNull();
+
+    getSuggestions.mockResolvedValueOnce({
+      suggested: [{ id: 1, name: 'Fire and Rescue' }],
+      available: [{ id: 1, name: 'Fire and Rescue' }, { id: 3, name: 'Police' }],
+    });
+    fireEvent.press(screen.getByText('Find authorities'));
+    expect(await screen.findByText('Selected authorities: 1')).toBeTruthy();
+    expect(screen.getByText('Add Police')).toBeTruthy();
+    expect(confirmAllocation).toHaveBeenCalledTimes(1);
+
+    confirmAllocation.mockResolvedValueOnce([1]);
+    fireEvent.press(screen.getByText('Confirm allocation'));
+    expect(await screen.findByText('Confirmed authority IDs: 1')).toBeTruthy();
+    expect(confirmAllocation).toHaveBeenLastCalledWith(10, {
+      additionalIds: [], reviewedIds: [1], confirmed: true,
+    });
   });
 
   it('rejects an invalid disaster ID', () => {

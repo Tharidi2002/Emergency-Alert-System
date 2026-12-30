@@ -1,6 +1,8 @@
 import { Router, type RequestHandler } from 'express';
 import { suggestAuthorities, type Authority, type VerifiedDisaster } from './authority.service';
-import { confirmAuthorityAllocation, type AuthorityNotifier } from './authority.notification';
+import {
+  confirmAuthorityAllocation, StaleSelectionError, type AuthorityNotifier,
+} from './authority.notification';
 
 interface AuthorityDependencies {
   getDisaster: (id: number) => Promise<VerifiedDisaster | null>;
@@ -44,9 +46,11 @@ export function createAuthorityRouter(
 
   router.post('/confirm/:disasterId', async (req, res, next) => {
     const id = Number(req.params.disasterId);
-    const { additionalIds = [], confirmed } = req.body ?? {};
+    const { additionalIds = [], reviewedIds, confirmed } = req.body ?? {};
 
     if (!validId(id) || confirmed !== true ||
+        !Array.isArray(reviewedIds) || !reviewedIds.length || !reviewedIds.every(validId) ||
+        new Set(reviewedIds).size !== reviewedIds.length ||
         !Array.isArray(additionalIds) || !additionalIds.every(validId)) {
       res.status(400).json({ error: 'Invalid selection or missing confirmation.' });
       return;
@@ -63,20 +67,22 @@ export function createAuthorityRouter(
         return;
       }
       const authorities = await deps.listAuthorities();
-      if (additionalIds.some((authorityId: number) =>
-        !authorities.some(authority => authority.id === authorityId))) {
+      const availableIds = new Set(authorities.map(authority => authority.id));
+      for (const additionalId of additionalIds) {
+        if (availableIds.has(additionalId)) continue;
+        if (reviewedIds.includes(additionalId)) throw new StaleSelectionError();
         res.status(400).json({ error: 'Unknown authority ID.' });
         return;
       }
-      if (suggestAuthorities(disaster, authorities).length === 0 && additionalIds.length === 0) {
-        res.status(400).json({ error: 'No authorities selected.' });
-        return;
-      }
       const notifiedIds = await confirmAuthorityAllocation(
-        disaster, authorities, additionalIds, true, deps.notify
+        disaster, authorities, { additionalIds, reviewedIds, confirmed }, deps.notify
       );
       res.json({ notifiedIds });
     } catch (error) {
+      if (error instanceof StaleSelectionError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
       next(error);
     }
   });
