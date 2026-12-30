@@ -1,18 +1,16 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import { env } from '../../config/env';
 import {
   disasterExists,
   findChatRoomByDisasterId,
   findNotificationRecipientIds,
-  userExists,
 } from './communication.repository';
 import type {
   AnnouncementResponse,
   ChatMessageResponse,
   NotificationResponse,
 } from './communication.types';
-import { parsePositiveId, requireExistingReference } from './communication.validation';
+import { parsePositiveId } from './communication.validation';
 
 type SocketAcknowledgement = (result: { ok: boolean; error?: string }) => void;
 
@@ -29,14 +27,6 @@ function readDisasterId(payload: unknown): number {
     throw new Error('A disaster ID is required.');
   }
   return parsePositiveId(payload.diId);
-}
-
-// Socket identity is only available as a development test shim until the auth module is integrated.
-async function resolveDevelopmentUserId(identity: unknown): Promise<number> {
-  if (env.NODE_ENV !== 'development') {
-    throw new Error('Socket authentication is unavailable outside development mode.');
-  }
-  return requireExistingReference(identity, userExists);
 }
 
 async function joinDisasterRoom(
@@ -86,14 +76,12 @@ export function attachCommunicationSocket(httpServer: HttpServer): Server {
   communicationIo = io;
 
   io.use((socket, next) => {
-    void resolveDevelopmentUserId(socket.handshake.auth?.devUserId)
-      .then((userId) => {
-        socket.data.userId = userId;
-        next();
-      })
-      .catch(() => {
-        next(new Error('Unauthorized'));
-      });
+    const userId = socket.data.userId;
+    if (!Number.isSafeInteger(userId) || (userId as number) < 1) {
+      next(new Error('Unauthorized'));
+      return;
+    }
+    next();
   });
 
   io.on('connection', (socket) => {

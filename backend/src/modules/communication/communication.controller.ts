@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { env } from '../../config/env';
+import { AuthenticationRequiredError, requireAdministrator } from '../../middlewares/authenticatedUser';
 import {
   createAnnouncement,
   deactivateAnnouncement,
@@ -19,29 +19,14 @@ import {
   publishChatMessage,
   publishNotification,
 } from './communication.socket';
-import { parsePositiveId } from './communication.validation';
 
-class DevelopmentIdentityRequiredError extends Error {
-  readonly statusCode = 401;
-  readonly code = 'DEVELOPMENT_IDENTITY_REQUIRED';
-
-  constructor() {
-    super('A development identity is required for this communication request.');
-    this.name = 'DevelopmentIdentityRequiredError';
+// Identity comes only from upstream authentication middleware; no client header is trusted.
+function getAuthenticatedUserId(request: Request): number {
+  const userId = request.auth?.uId;
+  if (!Number.isSafeInteger(userId) || (userId as number) < 1) {
+    throw new AuthenticationRequiredError();
   }
-}
-
-// This is a development identity shim, not authentication; production always rejects the header.
-function getDevelopmentUserId(request: Request): number {
-  if (env.NODE_ENV !== 'development') {
-    throw new DevelopmentIdentityRequiredError();
-  }
-
-  const userId = request.get('X-Dev-User-Id');
-  if (!userId) {
-    throw new DevelopmentIdentityRequiredError();
-  }
-  return parsePositiveId(userId);
+  return userId as number;
 }
 
 export async function getDisasterChatRoom(
@@ -63,7 +48,7 @@ export async function postDisasterChatMessage(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const senderId = getDevelopmentUserId(request);
+    const senderId = getAuthenticatedUserId(request);
     const message = await sendDisasterChatMessage(
       request.params.diId,
       senderId,
@@ -82,7 +67,7 @@ export async function getDisasterChatHistory(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const readerId = getDevelopmentUserId(request);
+    const readerId = getAuthenticatedUserId(request);
     const history = await readDisasterChatHistory(request.params.diId, readerId, {
       limit: request.query.limit,
       cursor: request.query.cursor,
@@ -100,7 +85,8 @@ export async function postAnnouncement(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const creatorId = getDevelopmentUserId(request);
+    requireAdministrator(request);
+    const creatorId = getAuthenticatedUserId(request);
     const announcement = await createAnnouncement(creatorId, request.body);
     // Emit only after the insert has committed and the HTTP service returned the DTO.
     publishAnnouncement(announcement);
@@ -132,7 +118,8 @@ export async function patchDeactivateAnnouncement(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const actorId = getDevelopmentUserId(request);
+    requireAdministrator(request);
+    const actorId = getAuthenticatedUserId(request);
     await deactivateAnnouncement(actorId, request.params.anId);
     response.status(204).end();
   } catch (error) {
@@ -146,7 +133,7 @@ export async function postAnnouncementRead(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const readerId = getDevelopmentUserId(request);
+    const readerId = getAuthenticatedUserId(request);
     const receipt = await markAnnouncementRead(readerId, request.params.anId);
     response.status(200).json(receipt);
   } catch (error) {
@@ -160,7 +147,7 @@ export async function getAnnouncementUnreadCount(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const readerId = getDevelopmentUserId(request);
+    const readerId = getAuthenticatedUserId(request);
     const unreadCount = await countUnreadAnnouncements(readerId);
     response.status(200).json({ unreadCount });
   } catch (error) {
@@ -174,7 +161,8 @@ export async function postNotification(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const creatorId = getDevelopmentUserId(request);
+    requireAdministrator(request);
+    const creatorId = getAuthenticatedUserId(request);
     const notification = await createNotification(creatorId, request.body);
     // Await audience lookup before responding so delivery is based on committed data.
     await publishNotification(notification);
@@ -190,7 +178,7 @@ export async function getNotificationsForCurrentUser(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const userId = getDevelopmentUserId(request);
+    const userId = getAuthenticatedUserId(request);
     const notifications = await listNotificationsForUser(userId, {
       limit: request.query.limit,
       cursor: request.query.cursor,
@@ -207,7 +195,7 @@ export async function postDevice(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const userId = getDevelopmentUserId(request);
+    const userId = getAuthenticatedUserId(request);
     const device = await registerDevice(userId, request.body);
     response.status(201).json(device);
   } catch (error) {
@@ -221,7 +209,7 @@ export async function deleteDevice(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const userId = getDevelopmentUserId(request);
+    const userId = getAuthenticatedUserId(request);
     await deactivateDevice(userId, request.params.udId);
     response.status(204).end();
   } catch (error) {

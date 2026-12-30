@@ -9,7 +9,6 @@ import type {
 const POLL_INTERVAL_MS = 5000;
 
 export interface CommunicationRealtimeOptions {
-  developmentUserId: number;
   onAnnouncement: (announcement: AnnouncementResponse) => void;
   onNotification: (notification: NotificationResponse) => void;
   onError: (error: Error) => void;
@@ -28,7 +27,6 @@ export function connectToCommunicationRealtime(
   const socket: Socket = io(getCommunicationSocketUrl(), {
     autoConnect: false,
     reconnection: true,
-    auth: { devUserId: options.developmentUserId },
   });
   let pollingInProgress = false;
 
@@ -42,7 +40,7 @@ export function connectToCommunicationRealtime(
       // HTTP listing remains the source-of-truth fallback while the Socket is disconnected.
       await Promise.all([
         getAnnouncements(),
-        getNotifications(options.developmentUserId),
+        getNotifications(),
       ]);
     } catch (error) {
       options.onError(error instanceof Error ? error : new Error('Polling failed.'));

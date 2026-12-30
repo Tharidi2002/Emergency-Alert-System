@@ -23,21 +23,20 @@ describe('M08 communication API service', () => {
     jest.clearAllMocks();
   });
 
-  it('fetches chat history with the development identity and cursor', async () => {
+  it('fetches chat history with an authenticated request and cursor', async () => {
     const page = { items: [], pagination: { nextCursor: null, hasMore: false } };
     mockGet.mockResolvedValueOnce({ data: page } as never);
 
-    await expect(getChatHistory(5, 7, 10)).resolves.toEqual(page);
+    await expect(getChatHistory(5, 10)).resolves.toEqual(page);
     expect(mockGet).toHaveBeenCalledWith(
       '/m08/disasters/5/chat/messages',
       expect.objectContaining({
-        headers: { 'X-Dev-User-Id': '7' },
         params: { limit: 20, cursor: 10 },
       }),
     );
   });
 
-  it('sends chat messages with the current development identity', async () => {
+  it('sends chat messages through the authenticated API client', async () => {
     const message = {
       dcId: 71,
       dciId: 10,
@@ -47,13 +46,12 @@ describe('M08 communication API service', () => {
     };
     mockPost.mockResolvedValueOnce({ data: message } as never);
 
-    await expect(sendChatMessage(5, 7, { message: 'Emergency update' })).resolves.toEqual(
+    await expect(sendChatMessage(5, { message: 'Emergency update' })).resolves.toEqual(
       message,
     );
     expect(mockPost).toHaveBeenCalledWith(
       '/m08/disasters/5/chat/messages',
       { message: 'Emergency update' },
-      { headers: { 'X-Dev-User-Id': '7' } },
     );
   });
 
@@ -71,7 +69,7 @@ describe('M08 communication API service', () => {
       .mockResolvedValueOnce({ data: notificationPage } as never);
 
     await expect(getAnnouncements()).resolves.toEqual(announcementPage);
-    await expect(getNotifications(7)).resolves.toEqual(notificationPage);
+    await expect(getNotifications()).resolves.toEqual(notificationPage);
   });
 
   it('posts a device token but never exposes it in the response DTO', async () => {
@@ -86,12 +84,12 @@ describe('M08 communication API service', () => {
     mockPost.mockResolvedValueOnce({ data: device } as never);
 
     await expect(
-      registerDevice(7, { deviceToken: 'secret-test-token', platform: 'Web' }),
+      registerDevice({ deviceToken: 'secret-test-token', platform: 'Web' }),
     ).resolves.toEqual(device);
     expect(JSON.stringify(device)).not.toContain('secret-test-token');
   });
 
-  it('marks an announcement read using the trusted development identity', async () => {
+  it('marks an announcement read through the authenticated API client', async () => {
     const receipt = {
       anId: 41,
       uId: 7,
@@ -99,11 +97,10 @@ describe('M08 communication API service', () => {
     };
     mockPost.mockResolvedValueOnce({ data: receipt } as never);
 
-    await expect(markAnnouncementRead(41, 7)).resolves.toEqual(receipt);
+    await expect(markAnnouncementRead(41)).resolves.toEqual(receipt);
     expect(mockPost).toHaveBeenCalledWith(
       '/m08/announcements/41/read',
       {},
-      { headers: { 'X-Dev-User-Id': '7' } },
     );
   });
 });

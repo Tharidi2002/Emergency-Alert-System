@@ -9,7 +9,7 @@ export interface DeviceRegistrationState {
   register: (deviceToken: string, platform: DevicePlatform) => Promise<void>;
 }
 
-export function useDeviceRegistration(developmentUserId: number): DeviceRegistrationState {
+export function useDeviceRegistration(): DeviceRegistrationState {
   const [device, setDevice] = useState<DeviceResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export function useDeviceRegistration(developmentUserId: number): DeviceRegistra
     setError(null);
     try {
       // The token remains confined to the request payload and is never stored in response state.
-      const registered = await registerDevice(developmentUserId, {
+      const registered = await registerDevice({
         deviceToken,
         platform,
       });

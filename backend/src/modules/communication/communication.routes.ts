@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireAuthenticatedUser } from '../../middlewares/authenticatedUser';
 import {
   getActiveAnnouncements,
   getAnnouncementUnreadCount,
@@ -15,6 +16,9 @@ import {
 } from './communication.controller';
 
 const communicationRouter = Router();
+
+// All M08 reads/writes require upstream authentication middleware to populate request.auth.
+communicationRouter.use(requireAuthenticatedUser);
 
 // This router is mounted under /api/m08 in the main API router.
 

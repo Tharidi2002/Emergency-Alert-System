@@ -93,12 +93,11 @@ describe('M08 chat realtime client', () => {
   it('fetches history through the shared API client with the dev identity and cursor', async () => {
     mockApiGet.mockResolvedValueOnce({ data: historyPage([firstMessage]) } as never);
 
-    await expect(fetchChatHistoryPage(5, 7, 1)).resolves.toEqual(historyPage([firstMessage]));
+    await expect(fetchChatHistoryPage(5, 1)).resolves.toEqual(historyPage([firstMessage]));
     expect(mockApiGet).toHaveBeenCalledWith(
       '/m08/disasters/5/chat/messages',
       expect.objectContaining({
         params: { limit: 20, cursor: 1 },
-        headers: { 'X-Dev-User-Id': '7' },
       }),
     );
   });
@@ -106,7 +105,6 @@ describe('M08 chat realtime client', () => {
   it('joins the disaster room after connect and again after reconnect', () => {
     const stop = connectToDisasterChat({
       disasterId: 5,
-      developmentUserId: 7,
       onMessage: jest.fn(),
       onError: jest.fn(),
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),
@@ -117,7 +115,6 @@ describe('M08 chat realtime client', () => {
       expect.objectContaining({
         autoConnect: false,
         reconnection: true,
-        auth: { devUserId: 7 },
       }),
     );
     expect(mockSocket.connect).toHaveBeenCalledTimes(1);
@@ -136,7 +133,6 @@ describe('M08 chat realtime client', () => {
     const onMessage = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
-      developmentUserId: 7,
       onMessage,
       onError: jest.fn(),
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),
@@ -160,7 +156,6 @@ describe('M08 chat realtime client', () => {
       .mockResolvedValueOnce(historyPage([firstMessage]));
     const stop = connectToDisasterChat({
       disasterId: 5,
-      developmentUserId: 7,
       onMessage,
       onError: jest.fn(),
       fetchHistory,
@@ -192,7 +187,6 @@ describe('M08 chat realtime client', () => {
     const onMessage = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
-      developmentUserId: 7,
       onMessage,
       onError: jest.fn(),
       fetchHistory,
@@ -214,7 +208,6 @@ describe('M08 chat realtime client', () => {
     const onError = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
-      developmentUserId: 7,
       onMessage: jest.fn(),
       onError,
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),

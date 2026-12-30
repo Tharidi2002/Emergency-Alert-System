@@ -6,7 +6,6 @@ const HISTORY_POLL_INTERVAL_MS = 5000;
 
 export interface ChatRealtimeOptions {
   disasterId: number;
-  developmentUserId: number;
   onMessage: (message: ChatMessageResponse) => void;
   onError: (error: Error) => void;
   fetchHistory?: (cursor: number | null) => Promise<PaginatedResponse<ChatMessageResponse>>;
@@ -21,14 +20,12 @@ export function getSocketServerUrl(apiBaseUrl = apiClient.defaults.baseURL): str
 
 export async function fetchChatHistoryPage(
   disasterId: number,
-  developmentUserId: number,
   cursor: number | null,
 ): Promise<PaginatedResponse<ChatMessageResponse>> {
   const response = await apiClient.get<PaginatedResponse<ChatMessageResponse>>(
     `/m08/disasters/${disasterId}/chat/messages`,
     {
       params: { limit: 20, ...(cursor === null ? {} : { cursor }) },
-      headers: { 'X-Dev-User-Id': String(developmentUserId) },
     },
   );
   return response.data;
@@ -38,15 +35,13 @@ export async function fetchChatHistoryPage(
 export function connectToDisasterChat(options: ChatRealtimeOptions): () => void {
   const {
     disasterId,
-    developmentUserId,
     onMessage,
     onError,
-    fetchHistory = (cursor) => fetchChatHistoryPage(disasterId, developmentUserId, cursor),
+    fetchHistory = (cursor) => fetchChatHistoryPage(disasterId, cursor),
   } = options;
   const socket: Socket = io(getSocketServerUrl(), {
     autoConnect: false,
     reconnection: true,
-    auth: { devUserId: developmentUserId },
   });
   const seenMessageIds = new Set<number>();
   let latestMessageId = 0;

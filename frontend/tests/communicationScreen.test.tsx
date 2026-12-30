@@ -70,7 +70,7 @@ describe('M08 communication screen', () => {
     mockConnectChat.mockReturnValue(jest.fn());
     mockConnectCommunication.mockReturnValue(jest.fn());
 
-    render(<CommunicationScreen developmentUserId={7} />);
+    render(<CommunicationScreen />);
 
     await waitFor(() => {
       expect(screen.getByText('No messages yet.')).toBeTruthy();
@@ -107,7 +107,7 @@ describe('M08 communication screen', () => {
     });
     mockConnectCommunication.mockReturnValue(jest.fn());
 
-    render(<CommunicationScreen developmentUserId={7} />);
+    render(<CommunicationScreen />);
     fireEvent.press(screen.getByRole('button', { name: 'Notifications' }));
 
     expect(await screen.findByText('Emergency notice')).toBeTruthy();

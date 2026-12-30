@@ -30,13 +30,7 @@ import type {
 type Tab = 'chat' | 'announcements' | 'notifications' | 'device';
 type LoadState = 'loading' | 'loaded' | 'error';
 
-export interface CommunicationScreenProps {
-  developmentUserId?: number;
-}
-
-export function CommunicationScreen({
-  developmentUserId = 1,
-}: CommunicationScreenProps): React.JSX.Element {
+export function CommunicationScreen(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('chat');
   const [disasterId, setDisasterId] = useState('1');
   const [message, setMessage] = useState('');
@@ -50,7 +44,7 @@ export function CommunicationScreen({
   const [platform] = useState<DevicePlatform>(
     Platform.OS === 'ios' ? 'iOS' : Platform.OS === 'android' ? 'Android' : 'Web',
   );
-  const device = useDeviceRegistration(developmentUserId);
+  const device = useDeviceRegistration();
 
   const loadAnnouncements = useCallback(async (): Promise<void> => {
     setAnnouncementState('loading');
@@ -66,20 +60,19 @@ export function CommunicationScreen({
   const loadNotifications = useCallback(async (): Promise<void> => {
     setNotificationState('loading');
     try {
-      const page = await getNotifications(developmentUserId);
+      const page = await getNotifications();
       setNotifications(page.items);
       setNotificationState('loaded');
     } catch {
       setNotificationState('error');
     }
-  }, [developmentUserId]);
+  }, []);
 
   useEffect(() => {
     void loadAnnouncements();
     void loadNotifications();
 
     return connectToCommunicationRealtime({
-      developmentUserId,
       onAnnouncement: (announcement) =>
         setAnnouncements((current) =>
           current.some((item) => item.anId === announcement.anId)
@@ -96,7 +89,7 @@ export function CommunicationScreen({
         // Socket fallback is HTTP polling; the list loaders expose retryable API errors.
       },
     });
-  }, [developmentUserId, loadAnnouncements, loadNotifications]);
+  }, [loadAnnouncements, loadNotifications]);
 
   useEffect(() => {
     const parsedDisasterId = Number(disasterId);
@@ -110,13 +103,12 @@ export function CommunicationScreen({
     let stopRealtime: (() => void) | undefined;
     void (async () => {
       try {
-        await getChatRoom(parsedDisasterId, developmentUserId);
-        const history = await getChatHistory(parsedDisasterId, developmentUserId);
+        await getChatRoom(parsedDisasterId);
+        const history = await getChatHistory(parsedDisasterId);
         setChatMessages(history.items);
         setChatState('loaded');
         stopRealtime = connectToDisasterChat({
           disasterId: parsedDisasterId,
-          developmentUserId,
           onMessage: (incoming) =>
             setChatMessages((current) =>
               current.some((item) => item.dcId === incoming.dcId)
@@ -134,7 +126,7 @@ export function CommunicationScreen({
     return () => {
       stopRealtime?.();
     };
-  }, [disasterId, developmentUserId]);
+  }, [disasterId]);
 
   const sendMessage = async (): Promise<void> => {
     const parsedDisasterId = Number(disasterId);
@@ -142,7 +134,7 @@ export function CommunicationScreen({
       return;
     }
     try {
-      const sent = await sendChatMessage(parsedDisasterId, developmentUserId, {
+      const sent = await sendChatMessage(parsedDisasterId, {
         message,
       });
       setChatMessages((current) =>
@@ -158,7 +150,7 @@ export function CommunicationScreen({
 
   const readAnnouncement = async (announcementId: number): Promise<void> => {
     try {
-      await markAnnouncementRead(announcementId, developmentUserId);
+      await markAnnouncementRead(announcementId);
     } catch {
       setAnnouncementState('error');
     }
