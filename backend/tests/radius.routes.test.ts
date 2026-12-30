@@ -60,6 +60,37 @@ describe('Notification radius API', () => {
     expect(result.body.radius).toBe(8);
   });
 
+  it('keeps the 5000 m default for other disasters when disaster 10 uses 8000 m', async () => {
+    const app = createTestApp();
+
+    await request(app)
+      .put('/api/radius/configurations')
+      .set('x-test-admin', 'yes')
+      .send({ typeId: 1, severityId: 2, radius: 5000 })
+      .expect(200);
+
+    await request(app)
+      .get('/api/radius/effective/1/2/10')
+      .set('x-test-admin', 'yes')
+      .expect(200, { radius: 5000 });
+
+    await request(app)
+      .put('/api/radius/overrides')
+      .set('x-test-admin', 'yes')
+      .send({ disasterId: 10, radius: 8000 })
+      .expect(200);
+
+    await request(app)
+      .get('/api/radius/effective/1/2/10')
+      .set('x-test-admin', 'yes')
+      .expect(200, { radius: 8000 });
+
+    await request(app)
+      .get('/api/radius/effective/1/2/11')
+      .set('x-test-admin', 'yes')
+      .expect(200, { radius: 5000 });
+  });
+
   it('rejects an invalid radius', async () => {
     await request(createTestApp())
       .put('/api/radius/configurations')
