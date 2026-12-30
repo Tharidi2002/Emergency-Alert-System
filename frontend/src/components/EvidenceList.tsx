@@ -54,7 +54,7 @@ export function EvidenceList({ incidentId, onError }: EvidenceListProps): React.
             >
               {ready && file.type === 'Image' ? (
                 <Image
-                  source={{ uri: getAttachmentUrl(file.id) }}
+                  source={{ uri: getAttachmentUrl(file) }}
                   onError={() => setMissing((ids) => [...ids, file.id])}
                   className="h-28 w-28 rounded-lg"
                 />

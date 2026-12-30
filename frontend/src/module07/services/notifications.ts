@@ -46,7 +46,9 @@ export async function registerForEmergencyNotifications(): Promise<void> {
         serviceWorkerRegistration: registration,
       });
       if (token) await registerDeviceToken(token, 'Web');
-    } catch {}
+    } catch {
+      // The app still works without push notifications.
+    }
     return;
   }
 

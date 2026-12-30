@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { AppHeader } from '../components/AppHeader';
 import { DisasterForm } from '../components/DisasterForm';
 import { MessageBox } from '../components/MessageBox';
 import { createDisaster, type IncidentReport } from '../services/incidentApi';
@@ -19,8 +18,6 @@ export function CreateDisasterScreen(): React.JSX.Element {
 
   return (
     <View className="flex-1 bg-page">
-      <AppHeader />
-
       <ScrollView contentContainerClassName="w-full max-w-2xl self-center p-4">
         <View className="rounded-xl border border-slate-200 bg-white p-5">
           <Text className="text-xl font-bold text-navy">Create a Disaster</Text>

@@ -3,7 +3,6 @@
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { AppHeader } from '../components/AppHeader';
 import { DisasterForm } from '../components/DisasterForm';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
@@ -85,8 +84,6 @@ export function ManageDisastersScreen(): React.JSX.Element {
 
   return (
     <View className="flex-1 bg-page">
-      <AppHeader />
-
       {/* The key makes the page start at the top when something else is opened */}
       <ScrollView
         key={`${opened?.id ?? 'list'}-${editing}`}

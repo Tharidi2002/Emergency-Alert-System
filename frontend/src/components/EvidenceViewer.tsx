@@ -71,13 +71,13 @@ export function EvidenceViewer({
             // "key" makes a new player for each video, so the old one stops.
             <VideoPlayer
               key={file.id}
-              url={getAttachmentUrl(file.id)}
+              url={getAttachmentUrl(file)}
               onError={() => setError('This video could not be played.')}
             />
           ) : (
             <Image
               key={file.id}
-              source={{ uri: getAttachmentUrl(file.id) }}
+              source={{ uri: getAttachmentUrl(file) }}
               accessibilityLabel={file.name}
               resizeMode="contain"
               onError={() => setError('This photo could not be opened.')}

@@ -1,12 +1,10 @@
 // The screen where the admin sees new reports waiting to be checked.
 
 import { isAxiosError } from 'axios';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
-import { AppHeader } from '../components/AppHeader';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
-import { NotificationBell } from '../components/NotificationBell';
 import { RejectBox } from '../components/RejectBox';
 import { VerifyBox } from '../components/VerifyBox';
 import {
@@ -23,7 +21,16 @@ function severityColour(severity: string): string {
   return 'bg-slate-600';
 }
 
-export function NewReportsScreen(): React.JSX.Element {
+interface NewReportsScreenProps {
+  openReportId?: number | null; // A report chosen from the bell
+  // Tells the bell when a box is open here, and how many reports are waiting.
+  onChange?: (boxOpen: boolean, reportCount: number) => void;
+}
+
+export function NewReportsScreen({
+  openReportId = null,
+  onChange,
+}: NewReportsScreenProps): React.JSX.Element {
   // null means the list is still loading.
   const [reports, setReports] = useState<IncidentSummary[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -37,36 +44,24 @@ export function NewReportsScreen(): React.JSX.Element {
 
   // The report opened from a notification. It is shown first, with an orange border.
   const [openedId, setOpenedId] = useState<number | null>(null);
-  const page = useRef<ComponentRef<typeof ScrollView>>(null);
 
   // Runs once when the screen opens, to load the reports from the backend.
   useEffect(() => {
     getNewIncidents()
-      .then(setReports)
+      .then((list) => {
+        // The report chosen from the bell goes first.
+        const chosen = list.filter((report) => report.id === openReportId);
+        setReports([...chosen, ...list.filter((report) => report.id !== openReportId)]);
+        setOpenedId(openReportId);
+        if (openReportId !== null && chosen.length === 0) {
+          setError('This report was already processed.');
+        }
+      })
       .catch(() => {
         setLoadFailed(true);
         setError('Could not load the reports. Please refresh the page.');
       });
-  }, []);
-
-  // Opens the report that belongs to a notification.
-  async function openReport(incidentId: number): Promise<void> {
-    try {
-      // Load the list again, because the new report is not in the old list.
-      const list = await getNewIncidents();
-      const opened = list.find((report) => report.id === incidentId);
-      if (!opened) {
-        setReports(list);
-        setError('This report was already processed.');
-        return;
-      }
-      setReports([opened, ...list.filter((report) => report.id !== incidentId)]);
-      setOpenedId(incidentId);
-      page.current?.scrollTo({ y: 0 });
-    } catch {
-      setError('Could not open the report. Please try again.');
-    }
-  }
+  }, [openReportId]);
 
   // Verify and Reject work the same way, so they share this code.
   async function processReport(
@@ -92,14 +87,15 @@ export function NewReportsScreen(): React.JSX.Element {
 
   // A new notification waits until these boxes are closed.
   const boxOpen = Boolean(verifying || rejecting || error || success);
+  const reportCount = reports?.length ?? 0;
+  useEffect(() => {
+    onChange?.(boxOpen, reportCount);
+    return () => onChange?.(false, reportCount); // The box closes when the page closes
+  }, [onChange, boxOpen, reportCount]);
 
   return (
     <View className="flex-1 bg-page">
-      <AppHeader>
-        <NotificationBell busy={boxOpen} reportCount={reports?.length ?? 0} onOpen={openReport} />
-      </AppHeader>
-
-      <ScrollView ref={page} contentContainerClassName="w-full max-w-3xl self-center p-4">
+      <ScrollView contentContainerClassName="w-full max-w-3xl self-center p-4">
         {/* Title card */}
         <View className="rounded-xl border border-slate-200 bg-white p-5">
           <Text className="text-xl font-bold text-navy">New Incident Reports</Text>

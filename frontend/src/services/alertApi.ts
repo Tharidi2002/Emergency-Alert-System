@@ -8,8 +8,13 @@ export interface CivilianAlert {
   createdAt: string;
 }
 
-// Gets the alerts for the disasters near this civilian, newest first.
+// Gets the unread alerts for the disasters near this civilian, newest first.
 export async function getMyAlerts(): Promise<CivilianAlert[]> {
   const response = await apiClient.get<CivilianAlert[]>('/alerts/mine');
   return response.data;
+}
+
+// Saves that these alerts were read, so they do not pop up again.
+export async function markAlertsRead(ids: number[]): Promise<void> {
+  await apiClient.post('/alerts/read', { ids });
 }

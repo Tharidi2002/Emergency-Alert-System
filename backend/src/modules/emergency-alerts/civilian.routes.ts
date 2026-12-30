@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { adminOnly } from '../../middlewares/adminOnly';
 import { authenticate } from '../module07/middlewares/authentication';
-import { countNearbyCivilians, listDeliveries, listMyAlerts } from './civilian.controller';
+import {
+  countNearbyCivilians,
+  listDeliveries,
+  listMyAlerts,
+  readMyAlerts,
+} from './civilian.controller';
 
 const civilianRouter = Router();
 
@@ -9,6 +14,7 @@ const civilianRouter = Router();
 civilianRouter.use(authenticate);
 
 civilianRouter.get('/mine', listMyAlerts); // Reads the alerts for the logged-in person
+civilianRouter.post('/read', readMyAlerts); // Saves which alerts were read
 
 // Everything below is only for administrators. \\d+ means the ID must be a number.
 civilianRouter.use(adminOnly);

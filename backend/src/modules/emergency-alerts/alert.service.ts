@@ -5,6 +5,7 @@ import { pool } from '../../config/db';
 import { buildAlertMessage, type AlertDetails } from './alert.message';
 import { AlertError, findNearbyCivilians, getAlertRadius } from './civilian.service';
 import { deliverAlert } from './delivery.service';
+import { getReadAlertIds } from './read.service';
 
 // What happened, in words the admin can understand.
 export interface AlertResult {
@@ -106,7 +107,7 @@ export interface CivilianAlert {
   createdAt: string;
 }
 
-// Gets the alerts of the last 7 days for one civilian, newest first.
+// Gets the unread alerts of the last 7 days for one civilian, newest first.
 // Only alerts for disasters near this person are sent, so nobody is worried for no reason.
 export async function getAlertsForCivilian(userId: number): Promise<CivilianAlert[]> {
   // "Z" marks the time as UTC, because the database saves UTC.
@@ -119,8 +120,10 @@ export async function getAlertsForCivilian(userId: number): Promise<CivilianAler
      ORDER BY NF_ID DESC`,
   );
 
+  const readIds = await getReadAlertIds(userId);
   const alerts: CivilianAlert[] = [];
   for (const { id, disasterId, message, createdAt } of rows) {
+    if (readIds.has(id)) continue; // OK was already pressed for this one
     try {
       const radius = await getAlertRadius(disasterId);
       const civilians = await findNearbyCivilians(disasterId, radius);

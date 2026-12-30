@@ -3,6 +3,7 @@ import { getUserId } from '../../services/currentUser';
 import { getAlertsForCivilian } from './alert.service';
 import { findNearbyCivilians, getAlertRadius } from './civilian.service';
 import { getDeliveries } from './delivery.service';
+import { saveReadAlerts } from './read.service';
 
 // Tells the admin how many civilians are near a disaster.
 // It sends only the number, because people's locations are private.
@@ -30,6 +31,32 @@ export async function listMyAlerts(
 ): Promise<void> {
   try {
     response.json(await getAlertsForCivilian(getUserId(request)));
+  } catch (error) {
+    next(error);
+  }
+}
+
+// Saves that the person pressed OK, so these alerts do not pop up again.
+export async function readMyAlerts(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  const ids: unknown = request.body?.ids;
+  if (!Array.isArray(ids)) {
+    response.status(400).json({ error: 'Send the IDs of the alerts that were read.' });
+    return;
+  }
+
+  try {
+    const userId = getUserId(request);
+    // Only this person's own unread alerts are saved, so nothing is saved twice.
+    const unread = await getAlertsForCivilian(userId);
+    await saveReadAlerts(
+      userId,
+      unread.map(({ id }) => id).filter((id) => ids.includes(id)),
+    );
+    response.status(204).end();
   } catch (error) {
     next(error);
   }

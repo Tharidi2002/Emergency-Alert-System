@@ -99,6 +99,7 @@ export interface AttachmentSummary {
   name: string;
   type: 'Image' | 'Video' | 'Other';
   status: 'Pending' | 'Uploaded' | 'Failed';
+  link: string; // Stops working after 1 hour
 }
 
 // Gets the list of photos and videos for a report.
@@ -108,8 +109,8 @@ export async function getAttachments(incidentId: number): Promise<AttachmentSumm
 }
 
 // The address where one photo or video can be opened.
-export function getAttachmentUrl(attachmentId: number): string {
-  return `${apiClient.defaults.baseURL}/incidents/attachments/${attachmentId}`;
+export function getAttachmentUrl(file: AttachmentSummary): string {
+  return `${apiClient.defaults.baseURL}${file.link}`;
 }
 
 // Creates a disaster without a report, and returns its ID.

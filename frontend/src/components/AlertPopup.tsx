@@ -1,7 +1,7 @@
 // Shows an emergency alert to the civilian in a message box (US-AN-003).
 
 import { useEffect, useState } from 'react';
-import { getMyAlerts, type CivilianAlert } from '../services/alertApi';
+import { getMyAlerts, markAlertsRead, type CivilianAlert } from '../services/alertApi';
 import { MessageBox } from './MessageBox';
 
 const CHECK_EVERY = 15000; // 15 seconds
@@ -12,11 +12,11 @@ function splitIntoLines(message: string): string[] {
 }
 
 export function AlertPopup(): React.JSX.Element {
-  const [alerts, setAlerts] = useState<CivilianAlert[]>([]);
-  // The alerts this civilian has closed. They must not pop up again and again.
+  const [alerts, setAlerts] = useState<CivilianAlert[]>([]); // Only the unread ones
+  // Alerts closed just now. They stay hidden while the backend is still saving them.
   const [closedIds, setClosedIds] = useState<number[]>([]);
 
-  // Asks the backend for alerts now, and then again every 15 seconds.
+  // Asks the backend for unread alerts now, and then again every 15 seconds.
   useEffect(() => {
     let active = true;
 
@@ -37,17 +37,19 @@ export function AlertPopup(): React.JSX.Element {
     };
   }, []);
 
-  // Shows one alert at a time, the newest first.
-  const alert = alerts.find(({ id }) => !closedIds.includes(id));
+  // Shows only the newest alert. The older ones are counted, and are on the dashboard.
+  const waiting = alerts.filter(({ id }) => !closedIds.includes(id));
+  const lines = waiting.length > 0 ? splitIntoLines(waiting[0].message) : [];
+  if (waiting.length > 1) {
+    lines.push(`More alerts near you: ${waiting.length - 1}. See "Emergency information".`);
+  }
 
-  return (
-    <MessageBox
-      type="error"
-      title="Emergency alert"
-      messages={alert ? splitIntoLines(alert.message) : []}
-      onClose={() => {
-        if (alert) setClosedIds((ids) => [...ids, alert.id]);
-      }}
-    />
-  );
+  function close(): void {
+    const ids = waiting.map(({ id }) => id);
+    setClosedIds([...closedIds, ...ids]);
+    // If saving fails, the alert shows again at the next login. That is the safe side.
+    markAlertsRead(ids).catch(() => undefined);
+  }
+
+  return <MessageBox type="error" title="Emergency alert" messages={lines} onClose={close} />;
 }

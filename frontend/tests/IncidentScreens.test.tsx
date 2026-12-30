@@ -1,6 +1,7 @@
 // Tests the Module 1 screens. The backend is replaced with fake answers.
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { NotificationBell } from '../src/components/NotificationBell';
 import { NewReportsScreen } from '../src/screens/NewReportsScreen';
 import { ReportIncidentScreen } from '../src/screens/ReportIncidentScreen';
 import * as api from '../src/services/incidentApi';
@@ -128,8 +129,9 @@ describe('Check new reports (US-DR-004)', () => {
 
 describe('Notify the admin (US-DR-003)', () => {
   it('pops up for a new report and opens it', async () => {
-    render(<NewReportsScreen />);
-    await screen.findByText('House on fire');
+    const onOpen = jest.fn();
+    render(<NotificationBell busy={false} reportCount={0} onOpen={onOpen} />);
+    await screen.findByLabelText('Notifications, 0 new');
 
     // A new report arrives, and the bell checks again after 15 seconds.
     mockApi.getNotifications.mockResolvedValue([notification]);
@@ -142,6 +144,7 @@ describe('Notify the admin (US-DR-003)', () => {
     fireEvent.press(screen.getByText('New incident report: House on fire'));
 
     expect(await screen.findByLabelText('Notifications, 0 new')).toBeTruthy();
+    expect(onOpen).toHaveBeenCalledWith(5);
     expect(mockApi.markReportViewed).toHaveBeenCalledWith(5);
   });
 });

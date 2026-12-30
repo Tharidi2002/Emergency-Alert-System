@@ -3,6 +3,9 @@ import CivilianDashboardScreen from '../../src/module07/screens/CivilianDashboar
 import TeamDashboardScreen from '../../src/module07/screens/TeamDashboardScreen';
 import type { UserSession } from '../../src/module07/services/api';
 
+// The dashboards only need the types from this file, so the real one is not loaded.
+jest.mock('../../src/module07/services/api', () => ({ apiClient: {} }));
+
 const session: UserSession = {
   accessToken: 'token',
   mustResetPassword: false,
@@ -14,7 +17,6 @@ describe('dashboards', () => {
     const onProfile = jest.fn();
     const onLocation = jest.fn();
     const onDelete = jest.fn();
-    const onLogout = jest.fn();
 
     render(
       <CivilianDashboardScreen
@@ -24,7 +26,6 @@ describe('dashboards', () => {
         onProfile={onProfile}
         onLocation={onLocation}
         onDelete={onDelete}
-        onLogout={onLogout}
       />,
     );
 
@@ -33,11 +34,9 @@ describe('dashboards', () => {
     fireEvent.press(screen.getByText('My profile'));
     fireEvent.press(screen.getByText('My location'));
     fireEvent.press(screen.getByText('Delete account'));
-    fireEvent.press(screen.getByText('Sign out'));
     expect(onProfile).toHaveBeenCalled();
     expect(onLocation).toHaveBeenCalled();
     expect(onDelete).toHaveBeenCalled();
-    expect(onLogout).toHaveBeenCalled();
   });
 
   it('renders a restricted team dashboard', () => {
@@ -46,7 +45,6 @@ describe('dashboards', () => {
         session={{ ...session, user: { ...session.user, role: 'Emergency_Team' } }}
         notifications={[]}
         onLocation={jest.fn()}
-        onLogout={jest.fn()}
       />,
     );
 

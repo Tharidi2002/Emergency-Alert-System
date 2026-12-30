@@ -3,7 +3,6 @@
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { AppHeader } from '../components/AppHeader';
 import { EvidencePicker, type EvidenceFile } from '../components/EvidencePicker';
 import { LocationPicker } from '../components/LocationPicker';
 import { MessageBox } from '../components/MessageBox';
@@ -123,11 +122,11 @@ export function ReportIncidentScreen(): React.JSX.Element {
       clearForm();
     } catch (error) {
       // The backend sends a list of mistakes when the form is not correct.
-      const details = isAxiosError(error) ? error.response?.data?.details : undefined;
+      const data = isAxiosError(error) ? error.response?.data : undefined;
       setMessage({
         type: 'error',
         title: 'Please check your report',
-        lines: details ?? ['Could not send the report. Please try again.'],
+        lines: data?.details ?? [data?.error ?? 'Could not send the report. Please try again.'],
       });
     } finally {
       setSending(false);
@@ -136,8 +135,6 @@ export function ReportIncidentScreen(): React.JSX.Element {
 
   return (
     <View className="flex-1 bg-page">
-      <AppHeader />
-
       {/* max-w-2xl stops the form from becoming too wide on a computer */}
       <ScrollView contentContainerClassName="w-full max-w-2xl self-center p-4">
         {/* Title card */}
