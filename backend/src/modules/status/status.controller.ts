@@ -1,7 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { ActorContext, RequestWithActor } from '../../middlewares/roleContext';
+import { attachActorContext, type ActorContext, type RequestWithActor } from '../../middlewares/roleContext';
 import { HttpError } from '../../utils/httpError';
-import { broadcastStatusChange, subscribeStatusStream } from './status.events';
+import {
+  broadcastStatusChange,
+  consumeStatusStreamTicket,
+  issueStatusStreamTicket,
+  subscribeStatusStream,
+} from './status.events';
 import {
   createStatusType,
   getDisasterStatusById,
@@ -76,6 +81,44 @@ function parseOptionalNotes(rawValue: unknown): string | undefined {
     throw new HttpError(400, 'notes must be 500 characters or fewer.');
   }
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function postStatusStreamTicket(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): void {
+  try {
+    const actor = requireActor(request);
+    const issued = issueStatusStreamTicket(actor);
+    response.status(201).json(issued);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function authenticateStatusStream(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): void {
+  const rawTicket = typeof request.query.ticket === 'string' ? request.query.ticket.trim() : '';
+  if (rawTicket) {
+    const actor = consumeStatusStreamTicket(rawTicket);
+    if (!actor) {
+      response.status(401).json({
+        success: false,
+        code: 'INVALID_STREAM_TICKET',
+        message: 'The live stream ticket is invalid or expired.',
+      });
+      return;
+    }
+    (request as RequestWithActor).actor = actor;
+    next();
+    return;
+  }
+
+  attachActorContext(request, response, next);
 }
 
 export function getStatusStream(request: Request, response: Response): void {

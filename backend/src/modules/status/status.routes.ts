@@ -7,7 +7,9 @@ import {
   getIncidentList,
   getIncidentProgress,
   getResponderAssignments,
+  authenticateStatusStream,
   getStatusStream,
+  postStatusStreamTicket,
   getStatusTypes,
   patchAllocationStatus,
   patchDisasterStatus,
@@ -19,10 +21,13 @@ import {
 
 const statusRouter = Router();
 
+// Real-time SSE stream (authenticates via single-use ticket or Bearer token)
+statusRouter.get('/stream', authenticateStatusStream, getStatusStream);
+
 statusRouter.use(attachActorContext);
 
-// Real-time SSE stream for live status sync across open screens
-statusRouter.get('/stream', getStatusStream);
+// Issue a short-lived single-use ticket for browser EventSource connections
+statusRouter.post('/stream-ticket', postStatusStreamTicket);
 
 //  Predefined status catalog
 statusRouter.get('/types', getStatusTypes);

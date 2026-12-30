@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import {
   broadcastStatusChange,
   closeAllStatusStreams,
+  consumeStatusStreamTicket,
   getActiveStatusStreamCount,
   subscribeStatusStream,
 } from '../src/modules/status/status.events';
@@ -652,5 +653,29 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
     req.emit('close');
     expect(getActiveStatusStreamCount()).toBe(0);
     closeAllStatusStreams();
+  });
+
+  it('requires authentication for stream tickets and enforces single-use stream tickets', async () => {
+    const unauthStream = await request(app).get('/api/status/stream');
+    expect(unauthStream.status).toBe(401);
+
+    const invalidTicket = await request(app).get('/api/status/stream?ticket=not-a-real-ticket');
+    expect(invalidTicket.status).toBe(401);
+
+    const unauthTicket = await request(app).post('/api/status/stream-ticket');
+    expect(unauthTicket.status).toBe(401);
+
+    const ticketRes = await request(app)
+      .post('/api/status/stream-ticket')
+      .set('Authorization', authHeader(7, 'Administrator'));
+    expect(ticketRes.status).toBe(201);
+    expect(typeof ticketRes.body.ticket).toBe('string');
+    expect(ticketRes.body.expiresInSeconds).toBe(30);
+
+    const consumed = consumeStatusStreamTicket(ticketRes.body.ticket);
+    expect(consumed).toMatchObject({ userId: 7, role: 'Administrator' });
+
+    const reused = await request(app).get(`/api/status/stream?ticket=${ticketRes.body.ticket}`);
+    expect(reused.status).toBe(401);
   });
 });

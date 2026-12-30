@@ -1,4 +1,6 @@
+﻿import crypto from 'crypto';
 import type { Request, Response } from 'express';
+import type { ActorContext } from '../../middlewares/roleContext';
 
 export interface StatusChangeEvent {
   entityType: 'disaster' | 'incident' | 'allocation' | 'team_allocation' | 'status_type';
@@ -6,7 +8,55 @@ export interface StatusChangeEvent {
   changedAt: string;
 }
 
+interface StreamTicketEntry {
+  actor: ActorContext;
+  expiresAt: number;
+}
+
+const STREAM_TICKET_TTL_MS = 30_000;
 const activeClients = new Set<Response>();
+const pendingTickets = new Map<string, StreamTicketEntry>();
+
+function pruneExpiredTickets(now = Date.now()): void {
+  for (const [token, entry] of pendingTickets.entries()) {
+    if (entry.expiresAt <= now) {
+      pendingTickets.delete(token);
+    }
+  }
+}
+
+export function issueStatusStreamTicket(actor: ActorContext): {
+  ticket: string;
+  expiresInSeconds: number;
+} {
+  const now = Date.now();
+  pruneExpiredTickets(now);
+  const ticket = crypto.randomBytes(24).toString('hex');
+  pendingTickets.set(ticket, {
+    actor,
+    expiresAt: now + STREAM_TICKET_TTL_MS,
+  });
+  return {
+    ticket,
+    expiresInSeconds: Math.floor(STREAM_TICKET_TTL_MS / 1000),
+  };
+}
+
+export function consumeStatusStreamTicket(ticket: string): ActorContext | null {
+  const trimmed = ticket.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const entry = pendingTickets.get(trimmed);
+  if (!entry) {
+    return null;
+  }
+  pendingTickets.delete(trimmed);
+  if (entry.expiresAt <= Date.now()) {
+    return null;
+  }
+  return entry.actor;
+}
 
 export function subscribeStatusStream(request: Request, response: Response): void {
   response.setHeader('Content-Type', 'text/event-stream');
@@ -54,6 +104,7 @@ export function closeAllStatusStreams(): void {
     }
   }
   activeClients.clear();
+  pendingTickets.clear();
 }
 
 export function getActiveStatusStreamCount(): number {

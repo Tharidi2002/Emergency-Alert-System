@@ -1,3 +1,10 @@
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn().mockResolvedValue(null),
+  setItem: jest.fn().mockResolvedValue(undefined),
+  multiSet: jest.fn().mockResolvedValue(undefined),
+  multiRemove: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ReportsAnalyticsScreen } from '../src/screens/reports';
 import { downloadReportExport, getAnalyticsDashboard } from '../src/services/reportsApi';

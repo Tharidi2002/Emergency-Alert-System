@@ -151,3 +151,13 @@ export async function updateTeamAllocationStatus(
   );
   return response.data;
 }
+
+export async function requestStatusStreamTicket(): Promise<{
+  ticket: string;
+  expiresInSeconds: number;
+}> {
+  const response = await apiClient.post<{ ticket: string; expiresInSeconds: number }>(
+    '/status/stream-ticket',
+  );
+  return response.data;
+}

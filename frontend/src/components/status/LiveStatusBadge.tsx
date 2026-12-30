@@ -15,6 +15,12 @@ const BADGE_STYLE: Record<
     text: 'text-green-700',
     label: 'Live Sync',
   },
+  polling: {
+    box: 'border-sky-200 bg-sky-50',
+    dot: 'bg-sky-500',
+    text: 'text-sky-700',
+    label: 'Auto-Sync',
+  },
   connecting: {
     box: 'border-amber-200 bg-amber-50',
     dot: 'bg-amber-500',
