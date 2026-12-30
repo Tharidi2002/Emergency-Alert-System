@@ -46,12 +46,16 @@ export async function registerForEmergencyNotifications(): Promise<void> {
         serviceWorkerRegistration: registration,
       });
       if (token) await registerDeviceToken(token, 'Web');
-    /*
-    } catch {}
-    */
+      /*
+      Issue: The PR #4 fallback swallowed setup failures. Preserve its non-blocking
+      behavior as a comment while retaining the testing-side diagnostic warning.
+      Original PR #4 fallback:
+      } catch {
+        // The app still works without push notifications.
+      }
+      */
     } catch (error) {
-      // Issue: The empty catch block silently hid web notification setup failures.
-      // This fix records the failure while preserving the optional notification behavior.
+      // Issue: Web push setup can fail without blocking the dashboard; log the cause and continue.
       console.warn('Emergency notification registration failed.', error);
     }
     return;
