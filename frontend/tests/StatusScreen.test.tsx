@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react-native';
 import { StatusScreen } from '../src/screens/StatusScreen';
-import { getHealth } from '../src/services/api';
+import { getHealth } from '../src/module07/services/api';
 
-jest.mock('../src/services/api', () => ({
+jest.mock('../src/module07/services/api', () => ({
   getHealth: jest.fn(),
 }));
 

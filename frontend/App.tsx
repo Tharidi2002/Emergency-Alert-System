@@ -1,180 +1,567 @@
 import './global.css';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import axios from 'axios';
+import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { Image, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import dmeasLogoDark from './assets/images/dmeas-logo-dark.png';
-import dmeasLogoStacked from './assets/images/dmeas-logo-stacked.png';
-import { ReportsAnalyticsScreen } from './src/screens/reports';
-import { StatusMonitoringScreen } from './src/screens/StatusMonitoringScreen';
-import type { ActorSession, UserRole } from './src/types/status';
 
-type ShellView = 'portal' | 'reports';
+import { AlertPopup } from './src/components/AlertPopup';
+import { AppShell } from './src/components/layout/AppShell';
+import { MessageBox } from './src/components/MessageBox';
+import { NotificationBell } from './src/components/NotificationBell';
+import { getMenu, type MenuKey } from './src/navigation/menuConfig';
+import { CreateDisasterScreen } from './src/screens/CreateDisasterScreen';
+import { ManageDisastersScreen } from './src/screens/ManageDisastersScreen';
+import { NewReportsScreen } from './src/screens/NewReportsScreen';
+import { ReportIncidentScreen } from './src/screens/ReportIncidentScreen';
+import LoginScreen from './src/module07/screens/LoginScreen';
+import RegisterCustomerScreen, {
+  RegisterCustomerData,
+} from './src/module07/screens/RegisterCustomerScreen';
+import PasswordResetScreen from './src/module07/screens/PasswordResetScreen';
+import LocationConsentScreen from './src/module05/screens/LocationConsentScreen';
+import CivilianDashboardScreen from './src/module07/screens/CivilianDashboardScreen';
+import TeamDashboardScreen from './src/module07/screens/TeamDashboardScreen';
+import ResponseTeamLocationsScreen from './src/module05/screens/ResponseTeamLocationsScreen';
+import EmergencyLocationsScreen from './src/module05/screens/EmergencyLocationsScreen';
+import ProfileScreen from './src/module07/screens/ProfileScreen';
+import DeleteAccountScreen from './src/module07/screens/DeleteAccountScreen';
+import {
+  clearStoredSession,
+  confirmAccountDeletion,
+  getNotifications,
+  getOwnProfile,
+  getStoredSession,
+  loginUser,
+  registerCivilian,
+  requestAccountDeletion,
+  resetPassword,
+  saveSession,
+  subscribeAuthExpired,
+  updateOwnProfile,
+  type NotificationItem,
+  type PersonalProfile,
+  type UserSession,
+} from './src/module07/services/api';
+import { getLocationConsent, saveLocationConsent } from './src/module05/services/location';
+import { updateTeamLocation } from './src/module05/services/location';
+import { registerForEmergencyNotifications } from './src/module07/services/notifications';
 
-// Match userId and authorityTypeId to the SELECT output after running seed-m04-m06.sql
-const ROLE_PRESETS: ReadonlyArray<ActorSession> = [
-  { userId: 2, role: 'Administrator', displayName: 'TEST Admin' },
-  { userId: 4, role: 'Government_Officer', displayName: 'Colombo DMC Officer', authorityTypeId: 1 },
-  { userId: 5, role: 'Emergency_Team', displayName: 'Alpha Rescue Team' },
-  { userId: 1, role: 'Civilian', displayName: 'TEST Civilian' },
-  { userId: 3, role: 'Civilian', displayName: 'John Smith' },
-];
+type Screen = 'login' | 'register' | 'password-reset' | 'delete-account' | MenuKey; // The pages in the sidebar
 
-const ROLE_CARDS: Record<UserRole, { title: string; summary: string }> = {
-  Administrator: {
-    title: 'Administrator Portal',
-    summary: 'Disaster oversight, closure controls, status catalog, and analytical reporting.',
-  },
-  Government_Officer: {
-    title: 'Government Officer Portal',
-    summary: 'Authority-scoped incident allocations, dispatch updates, and analytical reports.',
-  },
-  Emergency_Team: {
-    title: 'Emergency Responder Portal',
-    summary: 'Assigned field incidents, operational status updates, and progress timelines.',
-  },
-  Civilian: {
-    title: 'Civilian Public Portal',
-    summary: 'Read-only active disasters and sanitized public incident progress tracking.',
-  },
-};
+// A success message for the message box. "then" runs after OK is pressed.
+interface Notice {
+  title: string;
+  lines: string[];
+  then?: () => void;
+}
 
 export default function App(): React.JSX.Element {
-  const { width } = useWindowDimensions();
-  const isWide = width >= 820;
+  const [currentScreen, setCurrentScreen] = useState<Screen>('login');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [profile, setProfile] = useState<PersonalProfile | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [refreshingNotifications, setRefreshingNotifications] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // The report chosen from the bell. "click" changes each time, so the same one can open again.
+  const [openReport, setOpenReport] = useState<{ id: number | null; click: number }>({
+    id: null,
+    click: 0,
+  });
+  const [bellState, setBellState] = useState({ busy: false, reportCount: 0 });
 
-  const [shellView, setShellView] = useState<ShellView>('portal');
-  const [signedInActor, setSignedInActor] = useState<ActorSession | null>(null);
+  /*
+  useEffect(() => {
+    void restoreSession();
+    // The callback is intentionally defined in the component so it can update the app session state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  */
 
-  const canAccessReports =
-    signedInActor?.role === 'Administrator' || signedInActor?.role === 'Government_Officer';
+  useEffect(() => {
+    // Issue: The mount effect called a closure without dependencies and suppressed exhaustive-deps.
+    // This fix performs session restoration directly and includes cleanup for a 401 expiry event.
+    let active = true;
+    void (async () => {
+      const stored = await getStoredSession();
+      if (!active || !stored) return;
+      setSession(stored);
+      if (stored.mustResetPassword && stored.user.role !== 'Civilian') {
+        setCurrentScreen('password-reset');
+        return;
+      }
+      setError('');
+      try {
+        const consent = await getLocationConsent();
+        if (!active) return;
+        if (!consent) {
+          setCurrentScreen('location');
+          return;
+        }
+      } catch (requestError) {
+        if (active) setError(getErrorMessage(requestError, 'Could not check location preferences.'));
+      }
+      setCurrentScreen('dashboard');
+      const dashboardResults = await Promise.allSettled([getOwnProfile(), getNotifications()]);
+      if (!active) return;
+      if (dashboardResults[0].status === 'fulfilled') setProfile(dashboardResults[0].value);
+      if (dashboardResults[1].status === 'fulfilled') setNotifications(dashboardResults[1].value);
+      if (dashboardResults[0].status === 'rejected' || dashboardResults[1].status === 'rejected') {
+        setError('Some dashboard information could not be loaded.');
+      }
+      if (active) void registerForEmergencyNotifications().catch(() => undefined);
+    })();
+
+    const unsubscribe = subscribeAuthExpired(() => {
+      if (!active) return;
+      setSession(null);
+      setProfile(null);
+      setNotifications([]);
+      setError('');
+      setCurrentScreen('login');
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (currentScreen !== 'dashboard' || session?.user.role !== 'Civilian') return undefined;
+
+    const refreshEmergencyInformation = async () => {
+      try {
+        setNotifications(await getNotifications());
+      } catch (requestError) {
+        setError(getErrorMessage(requestError, 'Emergency information could not be refreshed.'));
+      }
+    };
+
+    const interval = setInterval(() => {
+      void refreshEmergencyInformation();
+    }, 60_000);
+
+    return () => clearInterval(interval);
+  }, [currentScreen, session?.user.role]);
+
+  /*
+  const restoreSession = async () => {
+    const stored = await getStoredSession();
+    if (!stored) return;
+    setSession(stored);
+    if (stored.mustResetPassword && stored.user.role !== 'Civilian') {
+      setCurrentScreen('password-reset');
+      return;
+    }
+    await continueAfterLogin(stored);
+  };
+  */
+
+  const continueAfterLogin = async (activeSession: UserSession) => {
+    setSession(activeSession);
+    setError('');
+    try {
+      const consent = await getLocationConsent();
+      if (!consent) {
+        setCurrentScreen('location');
+        return;
+      }
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Could not check location preferences.'));
+    }
+    await openDashboard();
+  };
+
+  const openDashboard = async () => {
+    setCurrentScreen('dashboard');
+    // Issue: Promise.all discarded partial dashboard data when only profile or notifications failed.
+    // This fix loads independently with Promise.allSettled and preserves successful results.
+    /*
+    try {
+      const [loadedProfile, loadedNotifications] = await Promise.all([
+        getOwnProfile(),
+        getNotifications(),
+      ]);
+      setProfile(loadedProfile);
+      setNotifications(loadedNotifications);
+      void registerForEmergencyNotifications().catch(() => undefined);
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Some dashboard information could not be loaded.'));
+    }
+    */
+    const dashboardResults = await Promise.allSettled([getOwnProfile(), getNotifications()]);
+    if (dashboardResults[0].status === 'fulfilled') setProfile(dashboardResults[0].value);
+    if (dashboardResults[1].status === 'fulfilled') setNotifications(dashboardResults[1].value);
+    if (dashboardResults[0].status === 'rejected' || dashboardResults[1].status === 'rejected') {
+      setError('Some dashboard information could not be loaded.');
+    }
+    void registerForEmergencyNotifications().catch(() => undefined);
+  };
+
+  const handleLogin = async (username: string, password: string): Promise<void> => {
+    setError('');
+    setLoading(true);
+    try {
+      const result = await loginUser(username, password);
+      await saveSession(result);
+      setSession(result);
+      if (result.mustResetPassword && result.user.role !== 'Civilian') {
+        setCurrentScreen('password-reset');
+      } else {
+        await continueAfterLogin(result);
+      }
+    } catch (loginError) {
+      setError(getErrorMessage(loginError, 'Unable to sign in.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Customer registration handler
+  const handleCustomerRegister = async (customer: RegisterCustomerData): Promise<void> => {
+    setError('');
+    setLoading(true);
+
+    try {
+      await registerCivilian({
+        ...customer,
+        middleName: customer.middleName || null,
+      });
+      // Alert.alert does nothing in a web browser, so our own message box is used.
+      // Going to the login page also clears the register form.
+      setNotice({
+        title: 'Account created',
+        lines: ['Your account is ready. Please sign in.'],
+        then: () => setCurrentScreen('login'),
+      });
+    } catch (registrationError) {
+      setError(getErrorMessage(registrationError, 'Registration failed. Please try again.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async (
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> => {
+    setLoading(true);
+    try {
+      await resetPassword(currentPassword, newPassword);
+      const updated = session ? { ...session, mustResetPassword: false } : null;
+      if (updated) await saveSession(updated);
+      if (updated) await continueAfterLogin(updated);
+    } catch (resetError) {
+      setError(getErrorMessage(resetError, 'Password reset failed.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLocationComplete = async (
+    consentGranted: boolean,
+    location?: {
+      latitude: number;
+      longitude: number;
+      accuracyMeters?: number;
+      source: 'GPS' | 'Manual';
+    },
+  ): Promise<void> => {
+    setLoading(true);
+    try {
+      await saveLocationConsent({ consentGranted, ...location });
+      if (location) {
+        setNotice({
+          title: 'Location updated',
+          lines: [
+            `${location.source === 'GPS' ? 'Current GPS location' : 'Manual location'} saved:`,
+            `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
+          ],
+        });
+      }
+      await openDashboard();
+    } catch (locationError) {
+      setError(getErrorMessage(locationError, 'Could not save your location preference.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleTeamLocationUpdate = async (): Promise<void> => {
+    setLoading(true);
+    setError('');
+    try {
+      if (!(await Location.hasServicesEnabledAsync())) {
+        throw new Error(
+          'Location services are disabled. Enable them in your phone settings and try again.',
+        );
+      }
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== 'granted')
+        throw new Error('Location permission is required to share a team location.');
+      const current = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+        mayShowUserSettingsDialog: true,
+      });
+      await updateTeamLocation({
+        latitude: current.coords.latitude,
+        longitude: current.coords.longitude,
+        accuracyMeters: current.coords.accuracy ?? undefined,
+      });
+      setNotice({
+        title: 'Location shared',
+        lines: ['Your current team location was sent successfully.'],
+      });
+    } catch (locationError) {
+      setError(
+        getErrorMessage(
+          locationError,
+          'Current location is unavailable. Enable phone location services or check the app permission.',
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRefreshEmergencyInformation = async (): Promise<void> => {
+    setRefreshingNotifications(true);
+    setError('');
+    try {
+      setNotifications(await getNotifications());
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Emergency information could not be refreshed.'));
+    } finally {
+      setRefreshingNotifications(false);
+    }
+  };
+
+  const handleDelete = () => {
+    setError('');
+    setCurrentScreen('delete-account');
+  };
+
+  const requestDeletionConfirmation = async (): Promise<{ confirmationToken: string }> => {
+    return requestAccountDeletion();
+  };
+
+  const completeDeletion = async (confirmationToken: string): Promise<void> => {
+    await confirmAccountDeletion(confirmationToken);
+    await clearStoredSession();
+    setSession(null);
+    setProfile(null);
+    setCurrentScreen('login');
+    setNotice({ title: 'Account deactivated', lines: ['Your account has been deactivated.'] });
+  };
+
+  const handleLogout = async () => {
+    await clearStoredSession();
+    setSession(null);
+    setProfile(null);
+    setCurrentScreen('login');
+  };
+
+  // Opens a page from the sidebar or a dashboard card.
+  const openPage = (key: MenuKey): void => {
+    setError('');
+    setOpenReport({ id: null, click: 0 });
+    setCurrentScreen(key);
+  };
+
+  // Lets the bell know what is happening on the New reports page.
+  const handleReportsChange = useCallback((boxOpen: boolean, reportCount: number) => {
+    setBellState({ busy: boxOpen, reportCount });
+  }, []);
+
+  // Chooses the page to show.
+  const renderPage = (): React.JSX.Element => {
+    // Pages from the sidebar. A page opens only if it is in this user's own menu.
+    // The backend also checks who may use each page.
+    if (session && getMenu(session.user.role).some(({ key }) => key === currentScreen)) {
+      switch (currentScreen) {
+        // Module 1: reports and disasters
+        case 'report-incident':
+          return <ReportIncidentScreen />;
+        case 'new-reports':
+          return (
+            <NewReportsScreen
+              key={openReport.click} // A new key opens the page again for each bell click
+              openReportId={openReport.id}
+              onChange={handleReportsChange}
+            />
+          );
+        case 'manage-disasters':
+          return <ManageDisastersScreen />;
+        case 'create-disaster':
+          return <CreateDisasterScreen />;
+
+        // ADD YOUR PAGE HERE. The first 2 steps are in src/navigation/menuConfig.ts.
+        // case 'your-key':
+        //   return <YourScreen currentUser={session.user} />;
+      }
+    }
+
+    if (currentScreen === 'password-reset') {
+      return <PasswordResetScreen onSubmit={handlePasswordReset} loading={loading} error={error} />;
+    }
+
+    if (currentScreen === 'location' && session) {
+      return (
+        <LocationConsentScreen
+          onComplete={handleLocationComplete}
+          loading={loading}
+          error={error}
+        />
+      );
+    }
+
+    if (currentScreen === 'profile' && profile) {
+      return (
+        <ProfileScreen
+          profile={profile}
+          loading={loading}
+          error={error}
+          onBack={() => setCurrentScreen('dashboard')}
+          onDelete={handleDelete}
+          onSave={async (data) => {
+            setLoading(true);
+            try {
+              setProfile(await updateOwnProfile(data));
+              setCurrentScreen('dashboard');
+            } catch (profileError) {
+              setError(getErrorMessage(profileError, 'Profile update failed.'));
+            } finally {
+              setLoading(false);
+            }
+          }}
+        />
+      );
+    }
+
+    if (currentScreen === 'delete-account') {
+      return (
+        <DeleteAccountScreen
+          onCancel={() => setCurrentScreen('dashboard')}
+          onRequestConfirmation={requestDeletionConfirmation}
+          onConfirm={completeDeletion}
+        />
+      );
+    }
+
+    if (currentScreen === 'response-team-locations') {
+      return <ResponseTeamLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+    }
+
+    if (currentScreen === 'emergency-locations') {
+      return <EmergencyLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+    }
+
+    if (session && currentScreen !== 'login' && currentScreen !== 'register') {
+      if (session.user.role !== 'Civilian') {
+        return (
+          <TeamDashboardScreen
+            session={session}
+            notifications={notifications}
+            onLocation={() => setCurrentScreen('location')}
+            onTeamLocations={() => setCurrentScreen('response-team-locations')}
+            onShareLocation={() => void handleTeamLocationUpdate()}
+            onAdminPage={openPage}
+          />
+        );
+      }
+      return (
+        <CivilianDashboardScreen
+          session={session}
+          profile={profile}
+          notifications={notifications}
+          onProfile={() => setCurrentScreen('profile')}
+          onLocation={() => setCurrentScreen('location')}
+          onEmergencyMap={() => setCurrentScreen('emergency-locations')}
+          onReportIncident={() => setCurrentScreen('report-incident')}
+          onRefreshEmergencyInformation={() => void handleRefreshEmergencyInformation()}
+          refreshingEmergencyInformation={refreshingNotifications}
+          onDelete={handleDelete}
+        />
+      );
+    }
+
+    return (
+      <>
+        {currentScreen === 'login' ? (
+          <LoginScreen
+            onLogin={handleLogin}
+            onRegister={() => {
+              setError('');
+              setCurrentScreen('register');
+            }}
+            loading={loading}
+            error={error}
+          />
+        ) : (
+          <RegisterCustomerScreen
+            onRegister={handleCustomerRegister}
+            onBackToLogin={() => {
+              setError('');
+              setCurrentScreen('login');
+            }}
+            loading={loading}
+            error={error}
+          />
+        )}
+
+        <StatusBar style="dark" />
+      </>
+    );
+  };
+
+  // Login, a forced password change, and the first location question have no sidebar.
+  const firstLocationQuestion = currentScreen === 'location' && !profile;
+  const showShell =
+    !['login', 'register', 'password-reset'].includes(currentScreen) && !firstLocationQuestion;
 
   return (
-    <View className="flex-1 bg-[#EDF2F7]">
-      <View className="flex-row flex-wrap items-center justify-between gap-3 bg-cobalt px-5 py-2.5">
-        <View className="flex-row flex-wrap items-center gap-3.5">
-          <Image
-            accessibilityLabel="DMEAS Disaster Management and Emergency Alert System"
-            style={{ width: 150, height: 40 }}
-            resizeMode="contain"
-            source={dmeasLogoDark}
-          />
-          {signedInActor ? (
-            <View className="flex-row items-center gap-2 rounded-full border border-signalCyan/40 bg-cobaltLight px-3 py-1">
-              <View className="h-2 w-2 rounded-full bg-signalCyan" />
-              <Text className="text-xs font-semibold text-white">
-                {signedInActor.displayName} ({signedInActor.role.replace('_', ' ')})
-              </Text>
-            </View>
-          ) : null}
-        </View>
-
-        {signedInActor ? (
-          <View className="flex-row flex-wrap gap-2">
-            <Pressable
-              accessibilityRole="button"
-              className="rounded-lg border border-red-700 bg-red-900 px-3 py-1.5"
-              onPress={() => {
-                setSignedInActor(null);
-                setShellView('portal');
-              }}
-            >
-              <Text className="text-xs font-semibold text-white">Sign Out</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </View>
-
-      <View className="flex-1">
-        {signedInActor && shellView === 'reports' && canAccessReports ? (
-          <ReportsAnalyticsScreen actor={signedInActor} />
-        ) : signedInActor ? (
-          <StatusMonitoringScreen actor={signedInActor} />
-        ) : (
-          <ScrollView
-            contentContainerStyle={{
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingVertical: 28,
-            }}
-          >
-            <View className="w-full max-w-[1080px] rounded-2xl border border-slate-200 bg-white p-7">
-              <View className="mb-6 items-center">
-                <Image
-                  accessibilityLabel="DMEAS Stacked Brand Logo"
-                  className="mb-3"
-                  style={{ width: 140, height: 128 }}
-                  resizeMode="contain"
-                  source={dmeasLogoStacked}
-                />
-                <Text className="text-center text-2xl font-extrabold text-cobalt">
-                  DMEAS Portal
-                </Text>
-                <Text className="mt-1.5 max-w-[620px] text-center text-sm text-slate-500">
-                  Select a role workspace below to continue.
-                </Text>
-              </View>
-
-              <View className={isWide ? 'flex-row flex-wrap gap-3.5' : 'gap-3.5'}>
-                {ROLE_PRESETS.map((preset) => {
-                  const info = ROLE_CARDS[preset.role];
-                  const hasReports =
-                    preset.role === 'Administrator' || preset.role === 'Government_Officer';
-
-                  return (
-                    <View
-                      className={`justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 ${
-                        isWide ? 'min-w-[300px] basis-[48%] grow' : ''
-                      }`}
-                      key={`${preset.role}-${preset.userId}`}
-                    >
-                      <View>
-                        <Text className="text-base font-extrabold text-cobalt">{info.title}</Text>
-                        <Text className="mt-1 text-xs font-bold text-slate-600">
-                          Sign in as {preset.displayName} (ID #{preset.userId})
-                        </Text>
-                        <Text className="mt-2 text-sm leading-5 text-slate-700">
-                          {info.summary}
-                        </Text>
-                      </View>
-
-                      <View className="mt-4 flex-row flex-wrap gap-2">
-                        <Pressable
-                          accessibilityRole="button"
-                          className="rounded-lg bg-cobalt px-3.5 py-2"
-                          onPress={() => {
-                            setSignedInActor(preset);
-                            setShellView('portal');
-                          }}
-                        >
-                          <Text className="text-xs font-bold text-white">
-                            {hasReports ? 'Status Monitoring' : 'Enter Workspace'}
-                          </Text>
-                        </Pressable>
-
-                        {hasReports ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            className="rounded-lg border border-cobalt bg-white px-3.5 py-2"
-                            onPress={() => {
-                              setSignedInActor(preset);
-                              setShellView('reports');
-                            }}
-                          >
-                            <Text className="text-xs font-bold text-cobalt">
-                              Reports & Analytics
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          </ScrollView>
-        )}
-      </View>
-      <StatusBar style="light" />
-    </View>
+    <>
+      {session && showShell ? (
+        <AppShell
+          user={session.user}
+          activeKey={currentScreen}
+          onSelect={openPage}
+          onSignOut={() => void handleLogout()}
+          bell={
+            session.user.role === 'Administrator' && (
+              <NotificationBell
+                {...bellState}
+                onOpen={(incidentId) => {
+                  setOpenReport(({ click }) => ({ id: incidentId, click: click + 1 }));
+                  setCurrentScreen('new-reports');
+                }}
+              />
+            )
+          }
+        >
+          {renderPage()}
+        </AppShell>
+      ) : (
+        renderPage()
+      )}
+      {/* Module 2: emergency alerts pop up on every page of a logged-in civilian */}
+      {session?.user.role === 'Civilian' && !notice && <AlertPopup key={session.user.userId} />}
+      <MessageBox
+        type="success"
+        title={notice?.title ?? ''}
+        messages={notice?.lines ?? []}
+        onClose={() => {
+          notice?.then?.();
+          setNotice(null);
+        }}
+      />
+    </>
   );
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) return error.response?.data?.message || fallback;
+  return error instanceof Error ? error.message : fallback;
 }
