@@ -16,6 +16,32 @@ import {
   runInTransaction,
   type TransactionExecutor,
 } from '../src/config/db';
+import { createAccessToken } from '../src/modules/module07/auth/auth.token';
+import type { UserRole } from '../src/modules/module07/auth/auth.types';
+
+const mockUsers = new Map<
+  number,
+  { U_ID: number; Username: string; UserType: UserRole; AuthorityTypeID: number | null }
+>();
+
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  findActiveUserById: async (id: number) => mockUsers.get(id) ?? null,
+}));
+
+function authHeader(userId: number, role: UserRole, authorityTypeId: number | null = null): string {
+  mockUsers.set(userId, {
+    U_ID: userId,
+    Username: `user_${userId}`,
+    UserType: role,
+    AuthorityTypeID: authorityTypeId,
+  });
+  return `Bearer ${createAccessToken({
+    userId,
+    username: `user_${userId}`,
+    role,
+    authorityTypeId,
+  })}`;
+}
 
 jest.mock('../src/config/db', () => ({
   closeDatabase: jest.fn().mockResolvedValue(undefined),
@@ -62,7 +88,9 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       ]),
     );
 
-    const listRes = await request(app).get('/api/status/types?scope=Team');
+    const listRes = await request(app)
+      .get('/api/status/types?scope=Team')
+      .set('Authorization', authHeader(7, 'Administrator'));
     expect(listRes.status).toBe(200);
     expect(listRes.body.count).toBe(2);
 
@@ -73,8 +101,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const forbiddenCreate = await request(app)
       .post('/api/status/types')
-      .set('x-user-id', '42')
-      .set('x-user-role', 'Emergency_Team')
+      .set('Authorization', authHeader(42, 'Emergency_Team'))
       .send({ name: 'Escalated', scope: 'Administrator' });
     expect(forbiddenCreate.status).toBe(403);
 
@@ -83,8 +110,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const createdRes = await request(app)
       .post('/api/status/types')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator')
+      .set('Authorization', authHeader(7, 'Administrator'))
       .send({ name: 'Escalated', scope: 'Administrator' });
     expect(createdRes.status).toBe(201);
     expect(createdRes.body).toEqual({
@@ -175,7 +201,9 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
         ]),
       );
 
-    const response = await request(app).get('/api/status/disasters');
+    const response = await request(app)
+      .get('/api/status/disasters')
+      .set('Authorization', authHeader(7, 'Administrator'));
     expect(response.status).toBe(200);
     expect(response.body.count).toBe(3);
     expect(response.body.items[0]).toMatchObject({
@@ -234,8 +262,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const blockedRes = await request(app)
       .patch('/api/status/disasters/10/status')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator')
+      .set('Authorization', authHeader(7, 'Administrator'))
       .send({ statusId: 7 });
 
     expect(blockedRes.status).toBe(409);
@@ -267,8 +294,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const okRes = await request(app)
       .patch('/api/status/disasters/11/status')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator')
+      .set('Authorization', authHeader(7, 'Administrator'))
       .send({ statusId: 7 });
 
     expect(okRes.status).toBe(200);
@@ -304,7 +330,9 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       ]),
     );
 
-    const listRes = await request(app).get('/api/status/incidents?severity=High');
+    const listRes = await request(app)
+      .get('/api/status/incidents?severity=High')
+      .set('Authorization', authHeader(99, 'Civilian'));
     expect(listRes.status).toBe(200);
     expect(listRes.body.count).toBe(1);
     expect(listRes.body.items[0].incidentId).toBe(101);
@@ -381,14 +409,18 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const civilianRes = await request(app)
       .get('/api/status/incidents/101')
-      .set('x-user-id', '99')
-      .set('x-user-role', 'Civilian');
+      .set('Authorization', authHeader(99, 'Civilian'));
 
     expect(civilianRes.status).toBe(200);
     expect(civilianRes.body.allocations[0].allocatedToUserId).toBeNull();
     expect(civilianRes.body.allocations[0].responderName).toBe('Assigned Response Team');
     expect(civilianRes.body.history[1].previousStatus).toBe('Reported');
     expect(civilianRes.body.history[1].changedByUserId).toBeNull();
+
+    const crossCivilian = await request(app)
+      .get('/api/status/incidents?recordedBy=88')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(crossCivilian.status).toBe(403);
   });
 
   it('allows an assigned responder to update incident status and recalculates disaster status (FR-SM-03 / US-SM-002)', async () => {
@@ -442,8 +474,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const res = await request(app)
       .patch('/api/status/incidents/101/status')
-      .set('x-user-id', '42')
-      .set('x-user-role', 'Emergency_Team')
+      .set('Authorization', authHeader(42, 'Emergency_Team'))
       .send({ statusId: 6, notes: 'Road cleared and safe' });
 
     expect(res.status).toBe(200);
@@ -487,9 +518,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const allocRes = await request(app)
       .patch('/api/status/allocations/2/status')
-      .set('x-user-id', '19')
-      .set('x-user-role', 'Government_Officer')
-      .set('x-authority-type-id', '3')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3))
       .send({ allocationStatus: 'Active' });
 
     expect(allocRes.status).toBe(200);
@@ -521,9 +550,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const teamRes = await request(app)
       .patch('/api/status/team-allocations/5/status')
-      .set('x-user-id', '19')
-      .set('x-user-role', 'Government_Officer')
-      .set('x-authority-type-id', '3')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3))
       .send({ statusId: 5, notes: 'Team arrived at bridge checkpoint' });
 
     expect(teamRes.status).toBe(200);
@@ -539,9 +566,13 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
   it('lists assigned incidents for a responder and blocks cross-responder access (US-SM-001)', async () => {
     const blocked = await request(app)
       .get('/api/status/responders/42/assignments')
-      .set('x-user-id', '88')
-      .set('x-user-role', 'Emergency_Team');
+      .set('Authorization', authHeader(88, 'Emergency_Team'));
     expect(blocked.status).toBe(403);
+
+    const civilianBlocked = await request(app)
+      .get('/api/status/responders/42/assignments')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(civilianBlocked.status).toBe(403);
 
     mockExecuteReadQuery.mockResolvedValueOnce(
       asRows([
@@ -570,8 +601,7 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const okRes = await request(app)
       .get('/api/status/responders/42/assignments')
-      .set('x-user-id', '42')
-      .set('x-user-role', 'Emergency_Team');
+      .set('Authorization', authHeader(42, 'Emergency_Team'));
 
     expect(okRes.status).toBe(200);
     expect(okRes.body.count).toBe(1);

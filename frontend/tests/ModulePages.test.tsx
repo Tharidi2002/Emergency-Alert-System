@@ -106,11 +106,19 @@ it('opens a report from the bell', async () => {
 it.each<[UserRole, string[]]>([
   [
     'Administrator',
-    ['new-reports', 'manage-disasters', 'create-disaster', 'report-incident', 'location'],
+    [
+      'new-reports',
+      'manage-disasters',
+      'create-disaster',
+      'report-incident',
+      'status-monitoring',
+      'reports-analytics',
+      'location',
+    ],
   ],
-  ['Civilian', ['report-incident', 'emergency-locations', 'location', 'profile']],
-  ['Government_Officer', ['response-team-locations', 'location']],
-  ['Emergency_Team', ['location']],
+  ['Civilian', ['report-incident', 'status-monitoring', 'emergency-locations', 'location', 'profile']],
+  ['Government_Officer', ['status-monitoring', 'reports-analytics', 'response-team-locations', 'location']],
+  ['Emergency_Team', ['status-monitoring', 'location']],
 ])('gives %s only their own menu', (role, keys) => {
   expect(getMenu(role).map(({ key }) => key)).toEqual(['dashboard', ...keys]);
 });

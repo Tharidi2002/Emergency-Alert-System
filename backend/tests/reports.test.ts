@@ -2,6 +2,32 @@ import type mysql from 'mysql2/promise';
 import request from 'supertest';
 import { app } from '../src/app';
 import { closeDatabase, executeReadQuery } from '../src/config/db';
+import { createAccessToken } from '../src/modules/module07/auth/auth.token';
+import type { UserRole } from '../src/modules/module07/auth/auth.types';
+
+const mockUsers = new Map<
+  number,
+  { U_ID: number; Username: string; UserType: UserRole; AuthorityTypeID: number | null }
+>();
+
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  findActiveUserById: async (id: number) => mockUsers.get(id) ?? null,
+}));
+
+function authHeader(userId: number, role: UserRole, authorityTypeId: number | null = null): string {
+  mockUsers.set(userId, {
+    U_ID: userId,
+    Username: `user_${userId}`,
+    UserType: role,
+    AuthorityTypeID: authorityTypeId,
+  });
+  return `Bearer ${createAccessToken({
+    userId,
+    username: `user_${userId}`,
+    role,
+    authorityTypeId,
+  })}`;
+}
 
 jest.mock('../src/config/db', () => ({
   closeDatabase: jest.fn().mockResolvedValue(undefined),
@@ -104,15 +130,18 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     const civilian = await request(app)
       .get('/api/reports/export/csv')
-      .set('x-user-id', '99')
-      .set('x-user-role', 'Civilian');
+      .set('Authorization', authHeader(99, 'Civilian'));
     expect(civilian.status).toBe(403);
 
     const responder = await request(app)
       .get('/api/reports/export/pdf')
-      .set('x-user-id', '42')
-      .set('x-user-role', 'Emergency_Team');
+      .set('Authorization', authHeader(42, 'Emergency_Team'));
     expect(responder.status).toBe(403);
+
+    const unscopedOfficer = await request(app)
+      .get('/api/reports/dashboard')
+      .set('Authorization', authHeader(20, 'Government_Officer', null));
+    expect(unscopedOfficer.status).toBe(403);
   });
 
   it('returns dashboard statistics, category/severity breakdowns, response times, and regions', async () => {
@@ -122,9 +151,7 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     const res = await request(app)
       .get('/api/reports/dashboard')
-      .set('x-user-id', '19')
-      .set('x-user-role', 'Government_Officer')
-      .set('x-authority-type-id', '3');
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
 
     expect(res.status).toBe(200);
     expect(res.body.summary).toMatchObject({
@@ -148,14 +175,12 @@ describe('Reporting and Analytics API (/api/reports)', () => {
   it('validates date range query parameters', async () => {
     const badFormat = await request(app)
       .get('/api/reports/dashboard?from=2026-99-99-bad')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator');
+      .set('Authorization', authHeader(7, 'Administrator'));
     expect(badFormat.status).toBe(400);
 
     const invertedRange = await request(app)
       .get('/api/reports/dashboard?from=2026-12-20&to=2026-12-01')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator');
+      .set('Authorization', authHeader(7, 'Administrator'));
     expect(invertedRange.status).toBe(400);
   });
 
@@ -166,8 +191,7 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     const res = await request(app)
       .get('/api/reports/export/csv?reportType=summary')
-      .set('x-user-id', '19')
-      .set('x-user-role', 'Government_Officer');
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
@@ -183,8 +207,7 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     const res = await request(app)
       .get('/api/reports/export/pdf?reportType=regions')
-      .set('x-user-id', '7')
-      .set('x-user-role', 'Administrator')
+      .set('Authorization', authHeader(7, 'Administrator'))
       .buffer(true);
 
     expect(res.status).toBe(200);
@@ -199,8 +222,7 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     const res = await request(app)
       .get('/api/reports/export/pdf?category=Tsunami')
-      .set('x-user-id', '19')
-      .set('x-user-role', 'Government_Officer');
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
 
     expect(res.status).toBe(404);
     expect(res.body.error).toContain('No matching records');
