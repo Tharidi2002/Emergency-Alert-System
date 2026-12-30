@@ -8,6 +8,20 @@ const mockQuery = jest.fn<(sql: string, values?: unknown[]) => Promise<unknown>>
 const mockCommit = jest.fn<() => Promise<void>>(async () => undefined);
 const mockRollback = jest.fn<() => Promise<void>>(async () => undefined);
 
+// Pretends that admin number 2 is logged in. The real login has its own tests.
+jest.mock('../src/modules/module07/middlewares/authentication', () => ({
+  authenticate: (request: { auth?: unknown }, _response: unknown, next: () => void): void => {
+    request.auth = { userId: 2, username: 'admin', role: 'Administrator', authorityTypeId: null };
+    next();
+  },
+}));
+jest.mock('../src/modules/module07/auth/permission.repository', () => ({
+  hasRolePermission: async (): Promise<boolean> => true,
+}));
+jest.mock('../src/modules/module07/audit/audit.service', () => ({
+  recordAuditEvent: async (): Promise<void> => undefined,
+}));
+
 jest.mock('../src/config/db', () => {
   const query = (sql: string, values?: unknown[]): Promise<unknown> => mockQuery(sql, values);
   const connection = {

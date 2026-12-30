@@ -2,6 +2,7 @@
 
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
+import { auditPool } from '../module07/config/audit-db';
 import { sendPush } from './push.service';
 
 // The name of this action in the audit log.
@@ -46,8 +47,8 @@ export async function deliverAlert(
   );
 
   // Failures are saved too, so the admin can see them (NFR-REL-04).
-  await pool.query(
-    `INSERT INTO dmeas_audit.audit_logs
+  await auditPool.query(
+    `INSERT INTO audit_logs
        (ActorUserID, ActionCode, TargetType, TargetID, Metadata, IsSuccessful)
      VALUES ?`,
     [records],
@@ -64,11 +65,11 @@ export interface Delivery {
 // Gets the delivery records of a disaster's alert for the admin.
 export async function getDeliveries(disasterId: number): Promise<Delivery[]> {
   // "Z" marks the time as UTC, because the database saves UTC.
-  const [rows] = await pool.query<RowDataPacket[]>(
+  const [rows] = await auditPool.query<RowDataPacket[]>(
     `SELECT TargetID AS userId, IsSuccessful AS sent,
             NULLIF(JSON_UNQUOTE(JSON_EXTRACT(Metadata, '$.reason')), 'null') AS reason,
             DATE_FORMAT(CreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS triedAt
-     FROM dmeas_audit.audit_logs
+     FROM audit_logs
      WHERE ActionCode = ? AND JSON_EXTRACT(Metadata, '$.disasterId') = ?
      ORDER BY AuditID`,
     [ACTION, disasterId],

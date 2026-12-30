@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { alertCivilians } from '../emergency-alerts/alert.service';
+import { getUserId, writeAudit } from '../../services/currentUser';
 import { readFile } from '../../services/fileStorage';
 import {
   createDisaster,
@@ -8,6 +9,7 @@ import {
   moveReport,
   updateDisaster,
 } from './disaster.service';
+import { createFileLink, isFileLinkValid } from './fileLink';
 import { addAttachment, findFile, getAttachments } from './incident.attachments';
 import { getAdminNotifications, markViewed, notifyAdmins } from './incident.notifications';
 import {
@@ -24,10 +26,6 @@ import {
 } from './incident.service';
 import { validateIncident } from './incident.validation';
 
-// TEMPORARY: the TEST accounts. Replace with the logged-in user when login is ready.
-const TEST_USER_ID = 1; // TEST_civilian
-const TEST_ADMIN_ID = 2; // TEST_admin
-
 // Saves a new incident report.
 export async function submitIncident(
   request: Request,
@@ -41,8 +39,14 @@ export async function submitIncident(
   }
 
   try {
-    const id = await createIncident(result.incident, TEST_USER_ID);
-    await notifyAdmins(id, result.incident.name, TEST_USER_ID);
+    const userId = getUserId(request);
+    const id = await createIncident(result.incident, userId);
+    await notifyAdmins(id, result.incident.name, userId);
+    await writeAudit(request, {
+      actionCode: 'incident.report',
+      targetType: 'incident',
+      targetId: String(id),
+    });
     response.status(201).json({ id, message: 'Incident report submitted.' });
   } catch (error) {
     // Pass the error to the team's shared errorHandler.
@@ -64,7 +68,6 @@ export async function listReportOptions(
 }
 
 // Sends the list of new reports to the admin.
-// TEMPORARY: anyone can open this. Only admins should, once login is ready.
 export async function listNewIncidents(
   _request: Request,
   response: Response,
@@ -123,8 +126,15 @@ export async function verifyReport(
   }
 
   try {
-    const disasterId = await verifyIncident(Number(request.params.id), choice, TEST_ADMIN_ID);
-    const alert = await alertCivilians(disasterId, TEST_ADMIN_ID); // BR-05
+    const adminId = getUserId(request);
+    const disasterId = await verifyIncident(Number(request.params.id), choice, adminId);
+    await writeAudit(request, {
+      actionCode: 'incident.verify',
+      targetType: 'incident',
+      targetId: String(request.params.id),
+      metadata: { disasterId },
+    });
+    const alert = await alertCivilians(disasterId, adminId); // BR-05
     response.json({ disasterId, message: 'Report verified.', alert });
   } catch (error) {
     next(error);
@@ -137,14 +147,16 @@ export async function rejectReport(
   response: Response,
   next: NextFunction,
 ): Promise<void> {
-  const reason: unknown = request.body?.reason;
+  const reason = typeof request.body?.reason === 'string' ? request.body.reason : '';
 
   try {
-    await rejectIncident(
-      Number(request.params.id),
-      typeof reason === 'string' ? reason : '',
-      TEST_ADMIN_ID,
-    );
+    await rejectIncident(Number(request.params.id), reason, getUserId(request));
+    await writeAudit(request, {
+      actionCode: 'incident.reject',
+      targetType: 'incident',
+      targetId: String(request.params.id),
+      metadata: { reason },
+    });
     response.json({ message: 'Report rejected.' });
   } catch (error) {
     next(error);
@@ -166,7 +178,7 @@ export async function uploadAttachment(
         size: Number(request.get('content-length') ?? 0),
       },
       request,
-      TEST_USER_ID,
+      getUserId(request),
     );
     response.status(201).json({ id, message: 'File uploaded.' });
   } catch (error) {
@@ -174,28 +186,35 @@ export async function uploadAttachment(
   }
 }
 
-// Sends the list of photos and videos for a report.
+// Sends the list of photos and videos for a report, each with a temporary link.
 export async function listAttachments(
   request: Request,
   response: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    response.json(await getAttachments(Number(request.params.id)));
+    const files = await getAttachments(Number(request.params.id));
+    response.json(files.map((file) => ({ ...file, link: createFileLink(file.id) })));
   } catch (error) {
     next(error);
   }
 }
 
 // Sends one photo or video from the file server to the screen.
-// TEMPORARY: anyone can open this. Only admins should, once login is ready.
+// There is no login check here. The temporary link shows that an admin asked for the file.
 export async function showAttachment(
   request: Request,
   response: Response,
   next: NextFunction,
 ): Promise<void> {
+  const fileId = Number(request.params.fileId);
+  if (!isFileLinkValid(fileId, request.query.expires, request.query.signature)) {
+    response.status(403).json({ error: 'This link has expired. Please refresh the page.' });
+    return;
+  }
+
   try {
-    const file = await findFile(Number(request.params.fileId));
+    const file = await findFile(fileId);
 
     // A video player asks for "bytes=500-" when the user skips forward.
     const range = /^bytes=(\d+)-$/.exec(request.get('range') ?? '');
@@ -244,7 +263,12 @@ export async function submitDisaster(
   }
 
   try {
-    const id = await createDisaster(result.incident, TEST_ADMIN_ID);
+    const id = await createDisaster(result.incident, getUserId(request));
+    await writeAudit(request, {
+      actionCode: 'disaster.create',
+      targetType: 'disaster',
+      targetId: String(id),
+    });
     response.status(201).json({ id, message: 'Disaster created.' });
   } catch (error) {
     next(error);
@@ -252,7 +276,6 @@ export async function submitDisaster(
 }
 
 // Sends the notifications about new reports to the admin.
-// TEMPORARY: anyone can open this. Only admins should, once login is ready.
 export async function listNotifications(
   _request: Request,
   response: Response,
@@ -272,7 +295,7 @@ export async function viewReport(
   next: NextFunction,
 ): Promise<void> {
   try {
-    await markViewed(Number(request.params.id), TEST_ADMIN_ID);
+    await markViewed(Number(request.params.id), getUserId(request));
     response.json({ message: 'Report marked as viewed.' });
   } catch (error) {
     next(error);
@@ -280,7 +303,6 @@ export async function viewReport(
 }
 
 // Sends the list of disasters to the admin.
-// TEMPORARY: anyone can open this. Only admins should, once login is ready.
 export async function listDisasters(
   _request: Request,
   response: Response,
@@ -294,7 +316,6 @@ export async function listDisasters(
 }
 
 // Sends one disaster and the reports that belong to it.
-// TEMPORARY: anyone can open this. Only admins should, once login is ready.
 export async function showDisaster(
   request: Request,
   response: Response,
@@ -308,7 +329,6 @@ export async function showDisaster(
 }
 
 // Saves the admin's changes to a disaster.
-// TEMPORARY: anyone can use this. Only admins should, once login is ready.
 export async function editDisaster(
   request: Request,
   response: Response,
@@ -322,6 +342,12 @@ export async function editDisaster(
 
   try {
     await updateDisaster(Number(request.params.id), result.incident);
+    await writeAudit(request, {
+      actionCode: 'disaster.update',
+      targetType: 'disaster',
+      targetId: String(request.params.id),
+      metadata: { ...result.incident },
+    });
     response.json({ message: 'Disaster updated.' });
   } catch (error) {
     next(error);
@@ -329,7 +355,6 @@ export async function editDisaster(
 }
 
 // Moves a report to another disaster.
-// TEMPORARY: anyone can use this. Only admins should, once login is ready.
 export async function changeReportDisaster(
   request: Request,
   response: Response,
@@ -342,7 +367,13 @@ export async function changeReportDisaster(
   }
 
   try {
-    await moveReport(Number(request.params.id), disasterId, TEST_ADMIN_ID);
+    await moveReport(Number(request.params.id), disasterId, getUserId(request));
+    await writeAudit(request, {
+      actionCode: 'incident.move',
+      targetType: 'incident',
+      targetId: String(request.params.id),
+      metadata: { disasterId },
+    });
     response.json({ message: 'Report moved.' });
   } catch (error) {
     next(error);
