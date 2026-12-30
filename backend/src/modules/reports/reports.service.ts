@@ -1,3 +1,5 @@
+import { HttpError } from '../../utils/httpError';
+import type { ActorContext } from '../../middlewares/roleContext';
 import type mysql from 'mysql2/promise';
 import { executeReadQuery, type SqlParam } from '../../config/db';
 import { deriveDisasterStatus } from '../status/status.service';
@@ -137,12 +139,36 @@ function matchesRegion(regionNames: string | null, filterRegion?: string): boole
   return parseRegions(regionNames).some((name) => name.toLowerCase().includes(target));
 }
 
-async function fetchRawData(filters: ReportFilters): Promise<{
+async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promise<{
   disasterRows: DisasterReportRow[];
   incidentRows: IncidentReportRow[];
 }> {
   const disasterFilter = buildWhereParts('d.EventCreatedAt', filters);
   const incidentFilter = buildWhereParts('i.RecordedAt', filters);
+
+  if (actor?.role === 'Government_Officer') {
+    if (actor.authorityTypeId === undefined) {
+      throw new HttpError(403, 'Government officer account has no verified authority membership.');
+    }
+    disasterFilter.clauses.push(`EXISTS (
+      SELECT 1
+      FROM disaster_incidents di_scope
+      INNER JOIN incident_allocation ia_scope ON di_scope.IN_ID = ia_scope.IN_ID
+      INNER JOIN user_info officer_scope ON ia_scope.U_ID = officer_scope.U_ID
+      WHERE di_scope.DI_ID = d.DI_ID
+        AND officer_scope.AuthorityTypeID = ?
+    )`);
+    disasterFilter.params.push(actor.authorityTypeId);
+
+    incidentFilter.clauses.push(`EXISTS (
+      SELECT 1
+      FROM incident_allocation ia_scope
+      INNER JOIN user_info officer_scope ON ia_scope.U_ID = officer_scope.U_ID
+      WHERE ia_scope.IN_ID = i.IN_ID
+        AND officer_scope.AuthorityTypeID = ?
+    )`);
+    incidentFilter.params.push(actor.authorityTypeId);
+  }
 
   const disasterWhere =
     disasterFilter.clauses.length > 0 ? `WHERE ${disasterFilter.clauses.join(' AND ')}` : '';
@@ -574,8 +600,9 @@ function buildRegionReport(
 
 export async function getAnalyticsDashboard(
   filters: ReportFilters,
+  actor?: ActorContext,
 ): Promise<AnalyticsDashboardResponse> {
-  const { disasterRows, incidentRows } = await fetchRawData(filters);
+  const { disasterRows, incidentRows } = await fetchRawData(filters, actor);
 
   const disasters = buildDisasterRecords(disasterRows);
   const incidents = buildIncidentRecords(incidentRows);

@@ -205,8 +205,9 @@ export async function getDisasterStatusDetail(
   next: NextFunction,
 ): Promise<void> {
   try {
+    const actor = requireActor(request);
     const disasterId = parsePositiveId(request.params.disasterId, 'disasterId');
-    const disaster = await getDisasterStatusById(disasterId);
+    const disaster = await getDisasterStatusById(disasterId, actor);
     response.status(200).json(disaster);
   } catch (error) {
     next(error);
@@ -261,13 +262,17 @@ export async function getIncidentList(
     const disasterId =
       rawDisasterId !== undefined ? parsePositiveId(rawDisasterId, 'disasterId') : undefined;
 
-    const items = await listIncidents({
-      recordedBy,
-      search: getOptionalQueryString(request.query.search),
-      severity: getOptionalQueryString(request.query.severity),
-      status: getOptionalQueryString(request.query.status),
-      disasterId,
-    });
+    const actor = requireActor(request);
+    const items = await listIncidents(
+      {
+        recordedBy,
+        search: getOptionalQueryString(request.query.search),
+        severity: getOptionalQueryString(request.query.severity),
+        status: getOptionalQueryString(request.query.status),
+        disasterId,
+      },
+      actor,
+    );
     response.status(200).json({ count: items.length, items });
   } catch (error) {
     next(error);
@@ -281,7 +286,7 @@ export async function getIncidentProgress(
 ): Promise<void> {
   try {
     const incidentId = parsePositiveId(request.params.incidentId, 'incidentId');
-    const actor = (request as RequestWithActor).actor;
+    const actor = requireActor(request);
     const incident = await getIncidentProgressById(incidentId, actor);
     response.status(200).json(incident);
   } catch (error) {
@@ -320,7 +325,7 @@ export async function getResponderAssignments(
 ): Promise<void> {
   try {
     const userId = parsePositiveId(request.params.userId, 'userId');
-    const actor = (request as RequestWithActor).actor;
+    const actor = requireActor(request);
     const items = await listResponderAssignments(userId, actor);
     response.status(200).json({ count: items.length, items });
   } catch (error) {

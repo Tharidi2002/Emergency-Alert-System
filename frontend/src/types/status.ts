@@ -43,7 +43,7 @@ export interface DisasterHistoryItem {
   statusScope: StatusScope;
   previousStatus: string | null;
   effectedAt: string;
-  changedByUserId: number;
+  changedByUserId: number | null;
   changedByName: string | null;
 }
 

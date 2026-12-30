@@ -521,7 +521,23 @@ export async function listDisasterStatuses(
   });
 }
 
-async function getDisasterStatusHistory(disasterId: number): Promise<DisasterHistoryItem[]> {
+const NON_PUBLIC_INCIDENT_STATUSES = new Set([
+  'reported',
+  'pending',
+  'pending verification',
+  'unverified',
+  'rejected',
+  'cancelled',
+]);
+
+function isHiddenFromPublic(statusName: string): boolean {
+  return NON_PUBLIC_INCIDENT_STATUSES.has(statusName.trim().toLowerCase());
+}
+
+async function getDisasterStatusHistory(
+  disasterId: number,
+  hideInternalUserIds = false,
+): Promise<DisasterHistoryItem[]> {
   const rows = await executeReadQuery<DisasterHistoryRow[]>(
     `SELECT
        ds.DSH_ID,
@@ -544,12 +560,16 @@ async function getDisasterStatusHistory(disasterId: number): Promise<DisasterHis
     statusScope: row.StatusScope,
     previousStatus: index === 0 ? null : (rows[index - 1]?.StatusName ?? null),
     effectedAt: formatDate(row.EffectedAt),
-    changedByUserId: Number(row.ChangedBy),
-    changedByName: cleanName(row.ChangedByName),
+    changedByUserId: hideInternalUserIds ? null : Number(row.ChangedBy),
+    changedByName: hideInternalUserIds ? row.StatusScope : cleanName(row.ChangedByName),
   }));
 }
 
-export async function getDisasterStatusById(disasterId: number): Promise<DisasterStatusDetail> {
+export async function getDisasterStatusById(
+  disasterId: number,
+  actor?: ActorContext,
+): Promise<DisasterStatusDetail> {
+  const isCivilian = !actor || actor.role === 'Civilian';
   const rows = await executeReadQuery<DisasterRow[]>(
     `SELECT
        d.DI_ID,
@@ -586,7 +606,8 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
          st.StatusName,
          sl.Level_Name,
          sl.Color,
-         i.RecordedAt
+         i.RecordedAt,
+         i.RecordedBy
        FROM disaster_incidents di
        INNER JOIN incidents i ON di.IN_ID = i.IN_ID
        INNER JOIN status_types st ON i.StatusID = st.ST_ID
@@ -595,7 +616,7 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
        ORDER BY i.RecordedAt DESC`,
       [disasterId],
     ),
-    getDisasterStatusHistory(disasterId),
+    getDisasterStatusHistory(disasterId, isCivilian),
   ]);
 
   const derived = deriveDisasterStatus(
@@ -619,7 +640,13 @@ export async function getDisasterStatusById(disasterId: number): Promise<Disaste
     statusSource: derived.source,
     eligibleForClosure: derived.eligibleForClosure,
     linkedIncidentCount: incidentRows.length,
-    incidents: incidentRows.map((row) => ({
+    incidents: incidentRows
+      .filter((row) => {
+        if (!isCivilian) return true;
+        const recordedBy = Number((row as unknown as { RecordedBy?: number }).RecordedBy);
+        return !isHiddenFromPublic(row.StatusName) || (actor !== undefined && recordedBy === actor.userId);
+      })
+      .map((row) => ({
       incidentId: Number(row.IN_ID),
       name: row.IncidentName,
       status: row.StatusName,
@@ -719,7 +746,18 @@ export async function updateDisasterStatus(
 
 export async function listIncidents(
   filters: IncidentFilterOptions = {},
+  actor?: ActorContext,
 ): Promise<IncidentListItem[]> {
+  if (!actor) {
+    throw new HttpError(401, 'Authentication is required to list incidents.');
+  }
+  if (
+    actor.role === 'Civilian' &&
+    filters.recordedBy !== undefined &&
+    filters.recordedBy !== actor.userId
+  ) {
+    throw new HttpError(403, 'Civilians can only access their own reported incidents.');
+  }
   const conditions: string[] = ['i.IsDeleted = 0'];
   const params: SqlParam[] = [];
 
@@ -792,6 +830,13 @@ export async function listIncidents(
         }
       }
       if (severityNeedle && item.severityLevel.toLowerCase() !== severityNeedle) {
+        return false;
+      }
+      if (
+        actor.role === 'Civilian' &&
+        filters.recordedBy === undefined &&
+        isHiddenFromPublic(item.currentStatus)
+      ) {
         return false;
       }
       if (statusNeedle && item.currentStatus.toLowerCase() !== statusNeedle) {
@@ -878,13 +923,17 @@ export async function getIncidentProgressById(
   incidentId: number,
   actor?: ActorContext,
 ): Promise<IncidentProgressDetail> {
-  const isCivilian = actor?.role === 'Civilian';
+  if (!actor) {
+    throw new HttpError(401, 'Authentication is required to view incident progress.');
+  }
+  const isCivilian = actor.role === 'Civilian';
 
   const rows = await executeReadQuery<IncidentDetailRow[]>(
     `SELECT
        i.IN_ID,
        i.Name,
        i.Description,
+       i.RecordedBy,
        i.RecordedAt,
        i.ViewedAt,
        dt.TypeName,
@@ -910,6 +959,10 @@ export async function getIncidentProgressById(
   const incident = rows[0];
   if (!incident) {
     throw new HttpError(404, `Incident ${incidentId} not found.`);
+  }
+  const recordedBy = Number((incident as unknown as { RecordedBy?: number }).RecordedBy);
+  if (isCivilian && isHiddenFromPublic(incident.CurrentStatusName) && recordedBy !== actor.userId) {
+    throw new HttpError(403, 'You do not have permission to view this incident report.');
   }
 
   const [allocations, history, teamHistory] = await Promise.all([
@@ -1135,8 +1188,29 @@ export async function listResponderAssignments(
   userId: number,
   actor?: ActorContext,
 ): Promise<ResponderAssignmentItem[]> {
-  if (actor && actor.role === 'Emergency_Team' && actor.userId !== userId) {
+  if (!actor) {
+    throw new HttpError(401, 'Authentication is required to view responder assignments.');
+  }
+  if (actor.role === 'Civilian') {
+    throw new HttpError(403, 'Civilians are not authorized to view responder assignments.');
+  }
+  if (actor.role === 'Emergency_Team' && actor.userId !== userId) {
     throw new HttpError(403, 'Responders can only view assignments belonging to their own team.');
+  }
+  if (actor.role === 'Government_Officer') {
+    if (actor.authorityTypeId === undefined) {
+      throw new HttpError(403, 'Government officer account has no verified authority membership.');
+    }
+    const targetRows = await executeReadQuery<
+      Array<import('mysql2/promise').RowDataPacket & { AuthorityTypeID: number | null }>
+    >('SELECT AuthorityTypeID FROM user_info WHERE U_ID = ? LIMIT 1', [userId]);
+    const targetAuthority = targetRows[0]?.AuthorityTypeID ?? null;
+    if (targetAuthority === null || Number(targetAuthority) !== actor.authorityTypeId) {
+      throw new HttpError(
+        403,
+        'Government officers can only view assignments for response teams within their own authority.',
+      );
+    }
   }
 
   const rows = await executeReadQuery<ResponderAssignmentRow[]>(
@@ -1204,13 +1278,11 @@ export async function listAuthorityAllocations(
     params.push(incidentId);
   }
   if (actor.role === 'Government_Officer') {
-    if (actor.authorityTypeId !== undefined) {
-      conditions.push('(ia.U_ID = ? OR officer_ui.AuthorityTypeID = ?)');
-      params.push(actor.userId, actor.authorityTypeId);
-    } else {
-      conditions.push('ia.U_ID = ?');
-      params.push(actor.userId);
+    if (actor.authorityTypeId === undefined) {
+      throw new HttpError(403, 'Government officer account has no verified authority membership.');
     }
+    conditions.push('officer_ui.AuthorityTypeID = ?');
+    params.push(actor.authorityTypeId);
   }
 
   const rows = await executeReadQuery<AuthorityAllocationRow[]>(
@@ -1314,12 +1386,13 @@ export async function updateAllocationStatus(
     }
 
     if (actor.role === 'Government_Officer') {
-      const sameOfficer = Number(allocation.U_ID) === actor.userId;
-      const sameAuthority =
-        actor.authorityTypeId !== undefined &&
-        allocation.OfficerAuthorityTypeId !== null &&
-        Number(allocation.OfficerAuthorityTypeId) === actor.authorityTypeId;
-      if (!sameOfficer && !sameAuthority) {
+      if (actor.authorityTypeId === undefined) {
+        throw new HttpError(403, 'Government officer account has no verified authority membership.');
+      }
+      if (
+        allocation.OfficerAuthorityTypeId === null ||
+        Number(allocation.OfficerAuthorityTypeId) !== actor.authorityTypeId
+      ) {
         throw new HttpError(
           403,
           'Government officers can only update allocation statuses belonging to their own authority.',
@@ -1392,16 +1465,19 @@ export async function updateTeamAllocationStatus(
       );
     }
 
-    if (
-      actor.role === 'Government_Officer' &&
-      actor.authorityTypeId !== undefined &&
-      teamAllocation.OfficerAuthorityTypeId !== null &&
-      Number(teamAllocation.OfficerAuthorityTypeId) !== actor.authorityTypeId
-    ) {
-      throw new HttpError(
-        403,
-        'Government officers can only update team assignments within their own authority.',
-      );
+    if (actor.role === 'Government_Officer') {
+      if (actor.authorityTypeId === undefined) {
+        throw new HttpError(403, 'Government officer account has no verified authority membership.');
+      }
+      if (
+        teamAllocation.OfficerAuthorityTypeId === null ||
+        Number(teamAllocation.OfficerAuthorityTypeId) !== actor.authorityTypeId
+      ) {
+        throw new HttpError(
+          403,
+          'Government officers can only update team assignments within their own authority.',
+        );
+      }
     }
 
     const allowedScopes: ReadonlyArray<StatusScope> =

@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { ActorContext, RequestWithActor } from '../../middlewares/roleContext';
 import { HttpError } from '../../utils/httpError';
 import { buildCsvContent, buildPdfBuffer, buildReportTable } from './reports.export';
 import { getAnalyticsDashboard } from './reports.service';
@@ -7,6 +8,14 @@ import {
   type ReportFilters,
   type ReportType,
 } from './reports.types';
+
+function requireActor(request: Request): ActorContext {
+  const actor = (request as RequestWithActor).actor;
+  if (!actor) {
+    throw new HttpError(401, 'Authentication is required for reporting endpoints.');
+  }
+  return actor;
+}
 
 function readQueryText(value: unknown): string | undefined {
   if (typeof value !== 'string') {
@@ -65,7 +74,7 @@ export async function getDashboardReport(
 ): Promise<void> {
   try {
     const filters = parseFilters(request);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     response.status(200).json(data);
   } catch (error) {
     next(error);
@@ -79,7 +88,7 @@ export async function getCategoryReport(
 ): Promise<void> {
   try {
     const filters = parseFilters(request);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     response.status(200).json({
       generatedAt: data.generatedAt,
       filters: data.filters,
@@ -98,7 +107,7 @@ export async function getResponseTimeReport(
 ): Promise<void> {
   try {
     const filters = parseFilters(request);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     response.status(200).json({
       generatedAt: data.generatedAt,
       filters: data.filters,
@@ -116,7 +125,7 @@ export async function getRegionReport(
 ): Promise<void> {
   try {
     const filters = parseFilters(request);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     response.status(200).json({
       generatedAt: data.generatedAt,
       filters: data.filters,
@@ -135,7 +144,7 @@ export async function exportCsvReport(
   try {
     const filters = parseFilters(request);
     const reportType = parseReportType(request.query.reportType);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     const table = buildReportTable(reportType, data);
 
     if (table.rows.length === 0) {
@@ -163,7 +172,7 @@ export async function exportPdfReport(
   try {
     const filters = parseFilters(request);
     const reportType = parseReportType(request.query.reportType);
-    const data = await getAnalyticsDashboard(filters);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
     const table = buildReportTable(reportType, data);
 
     if (table.rows.length === 0) {

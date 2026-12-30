@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -33,7 +33,7 @@ export function SelectBox({
   onChange,
 }: SelectBoxProps): React.JSX.Element {
   const { height: windowHeight } = useWindowDimensions();
-  const triggerRef = useRef<View>(null);
+  const triggerRef = useRef<ComponentRef<typeof View> | null>(null);
 
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<MenuBox>({ top: 0, left: 0, width: 200 });
@@ -48,7 +48,7 @@ export function SelectBox({
     }
 
     if (triggerRef.current && typeof triggerRef.current.measureInWindow === 'function') {
-      triggerRef.current.measureInWindow((x, y, width, height) => {
+      triggerRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
         setMenuPos({
           top: y + height + 4,
           left: x,

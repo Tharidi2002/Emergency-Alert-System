@@ -48,7 +48,11 @@ statusRouter.patch(
 );
 
 //  Responder assigned work
-statusRouter.get('/responders/:userId/assignments', getResponderAssignments);
+statusRouter.get(
+  '/responders/:userId/assignments',
+  requireRoles('Emergency_Team', 'Government_Officer', 'Administrator'),
+  getResponderAssignments,
+);
 
 //  Officer allocation & team dispatch status management
 statusRouter.get(
