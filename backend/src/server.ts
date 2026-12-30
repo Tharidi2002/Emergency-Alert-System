@@ -1,5 +1,6 @@
 import { app } from './app';
 import { closeDatabase } from './config/db';
+import { closeAuditDatabase } from './modules/module07/config/audit-db';
 import { env } from './config/env';
 
 const server = app.listen(env.PORT, () => {
@@ -15,6 +16,10 @@ function shutdown(): void {
 
     void closeDatabase().catch((databaseError: unknown) => {
       console.error('Failed to close the MySQL pool cleanly.', databaseError);
+      process.exitCode = 1;
+    });
+    void closeAuditDatabase().catch((auditDatabaseError: unknown) => {
+      console.error('Failed to close the audit MySQL pool cleanly.', auditDatabaseError);
       process.exitCode = 1;
     });
   });

@@ -4,6 +4,9 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ManageDisastersScreen } from '../src/screens/ManageDisastersScreen';
 import * as api from '../src/services/incidentApi';
 
+// These parts need a real phone or browser, so they are replaced with empty ones.
+jest.mock('../src/module07/services/api', () => ({ apiClient: {} }));
+jest.mock('expo-location', () => ({}));
 jest.mock('../src/services/incidentApi');
 // The map and the photos need a real phone or browser, so they are left out here.
 jest.mock('../src/components/LocationMap', () => ({ LocationMap: () => null }));

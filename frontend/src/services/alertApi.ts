@@ -1,6 +1,6 @@
 // Requests to the backend for emergency alerts.
 
-import { apiClient } from './api';
+import { apiClient } from '../module07/services/api';
 
 export interface CivilianAlert {
   id: number;

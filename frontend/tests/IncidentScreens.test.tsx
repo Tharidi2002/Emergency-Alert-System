@@ -5,6 +5,9 @@ import { NewReportsScreen } from '../src/screens/NewReportsScreen';
 import { ReportIncidentScreen } from '../src/screens/ReportIncidentScreen';
 import * as api from '../src/services/incidentApi';
 
+// These parts need a real phone or browser, so they are replaced with empty ones.
+jest.mock('../src/module07/services/api', () => ({ apiClient: {} }));
+jest.mock('expo-location', () => ({}));
 jest.mock('../src/services/incidentApi');
 // The map and the photo parts need a real phone or browser, so they are left out here.
 jest.mock('../src/components/LocationMap', () => ({ LocationMap: () => null }));

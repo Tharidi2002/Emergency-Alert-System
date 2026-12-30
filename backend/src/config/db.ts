@@ -19,6 +19,7 @@ export async function pingDatabase(): Promise<void> {
   }
 
   const [rows] = await pool.query<mysql.RowDataPacket[]>('SELECT 1 AS ok');
+
   if (rows[0]?.ok !== 1) {
     throw new Error('MySQL health check returned an unexpected result.');
   }

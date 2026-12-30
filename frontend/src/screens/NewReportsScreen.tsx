@@ -1,7 +1,7 @@
 // The screen where the admin sees new reports waiting to be checked.
 
 import { isAxiosError } from 'axios';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppHeader } from '../components/AppHeader';
 import { EvidenceList } from '../components/EvidenceList';
@@ -37,7 +37,7 @@ export function NewReportsScreen(): React.JSX.Element {
 
   // The report opened from a notification. It is shown first, with an orange border.
   const [openedId, setOpenedId] = useState<number | null>(null);
-  const page = useRef<ScrollView>(null);
+  const page = useRef<ComponentRef<typeof ScrollView>>(null);
 
   // Runs once when the screen opens, to load the reports from the backend.
   useEffect(() => {

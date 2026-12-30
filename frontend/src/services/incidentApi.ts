@@ -1,6 +1,6 @@
 // Requests to the backend for incident reports.
 
-import { apiClient } from './api';
+import { apiClient } from '../module07/services/api';
 
 export interface Option {
   id: number;

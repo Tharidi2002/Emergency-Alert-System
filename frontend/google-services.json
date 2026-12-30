@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "910664916418",
+    "project_id": "dmeas-e0e03",
+    "storage_bucket": "dmeas-e0e03.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:910664916418:android:c24c41047c51c13fb54a5b",
+        "android_client_info": {
+          "package_name": "com.ase_cw.dmeas"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "910664916418-fl8hhu0atgm3mollakdrusaklao8279o.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCoH1lbEHlipvkRacER5fWCRJGqCRdCEn8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "910664916418-fl8hhu0atgm3mollakdrusaklao8279o.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
