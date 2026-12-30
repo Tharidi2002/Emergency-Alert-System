@@ -14,10 +14,12 @@
     "test:db-live": "ts-node tests/live-db.check.ts"
   },
   "dependencies": {
+    "basic-ftp": "^6.2.8",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "firebase-admin": "^14.7.0",
     "helmet": "^8.0.0",
     "mysql2": "^3.12.0"
   },

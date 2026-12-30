@@ -1,13 +1,23 @@
 import './global.css';
 
-import React, { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 
+import { AlertPopup } from './src/components/AlertPopup';
+import { AppShell } from './src/components/layout/AppShell';
+import { MessageBox } from './src/components/MessageBox';
+import { NotificationBell } from './src/components/NotificationBell';
+import { getMenu, type MenuKey } from './src/navigation/menuConfig';
+import { CreateDisasterScreen } from './src/screens/CreateDisasterScreen';
+import { ManageDisastersScreen } from './src/screens/ManageDisastersScreen';
+import { NewReportsScreen } from './src/screens/NewReportsScreen';
+import { ReportIncidentScreen } from './src/screens/ReportIncidentScreen';
 import LoginScreen from './src/module07/screens/LoginScreen';
-import RegisterCustomerScreen, { RegisterCustomerData } from './src/module07/screens/RegisterCustomerScreen';
+import RegisterCustomerScreen, {
+  RegisterCustomerData,
+} from './src/module07/screens/RegisterCustomerScreen';
 import PasswordResetScreen from './src/module07/screens/PasswordResetScreen';
 import LocationConsentScreen from './src/module05/screens/LocationConsentScreen';
 import CivilianDashboardScreen from './src/module07/screens/CivilianDashboardScreen';
@@ -37,7 +47,14 @@ import { getLocationConsent, saveLocationConsent } from './src/module05/services
 import { updateTeamLocation } from './src/module05/services/location';
 import { registerForEmergencyNotifications } from './src/module07/services/notifications';
 
-type Screen = 'login' | 'register' | 'dashboard' | 'password-reset' | 'location' | 'profile' | 'delete-account' | 'response-team-locations' | 'emergency-locations';
+type Screen = 'login' | 'register' | 'password-reset' | 'delete-account' | MenuKey; // The pages in the sidebar
+
+// A success message for the message box. "then" runs after OK is pressed.
+interface Notice {
+  title: string;
+  lines: string[];
+  then?: () => void;
+}
 
 export default function App(): React.JSX.Element {
   const [currentScreen, setCurrentScreen] = useState<Screen>('login');
@@ -47,6 +64,13 @@ export default function App(): React.JSX.Element {
   const [profile, setProfile] = useState<PersonalProfile | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [refreshingNotifications, setRefreshingNotifications] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // The report chosen from the bell. "click" changes each time, so the same one can open again.
+  const [openReport, setOpenReport] = useState<{ id: number | null; click: number }>({
+    id: null,
+    click: 0,
+  });
+  const [bellState, setBellState] = useState({ busy: false, reportCount: 0 });
 
   /*
   useEffect(() => {
@@ -201,20 +225,17 @@ export default function App(): React.JSX.Element {
     setLoading(true);
 
     try {
-      const response = await registerCivilian({
+      await registerCivilian({
         ...customer,
         middleName: customer.middleName || null,
       });
-
-      Alert.alert('Registration successful', response.message, [
-        {
-          text: 'Go to Sign In',
-          onPress: () => {
-            setError('');
-            setCurrentScreen('login');
-          },
-        },
-      ], { cancelable: false });
+      // Alert.alert does nothing in a web browser, so our own message box is used.
+      // Going to the login page also clears the register form.
+      setNotice({
+        title: 'Account created',
+        lines: ['Your account is ready. Please sign in.'],
+        then: () => setCurrentScreen('login'),
+      });
     } catch (registrationError) {
       setError(getErrorMessage(registrationError, 'Registration failed. Please try again.'));
     } finally {
@@ -222,7 +243,10 @@ export default function App(): React.JSX.Element {
     }
   };
 
-  const handlePasswordReset = async (currentPassword: string, newPassword: string): Promise<void> => {
+  const handlePasswordReset = async (
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> => {
     setLoading(true);
     try {
       await resetPassword(currentPassword, newPassword);
@@ -238,16 +262,24 @@ export default function App(): React.JSX.Element {
 
   const handleLocationComplete = async (
     consentGranted: boolean,
-    location?: { latitude: number; longitude: number; accuracyMeters?: number; source: 'GPS' | 'Manual' },
+    location?: {
+      latitude: number;
+      longitude: number;
+      accuracyMeters?: number;
+      source: 'GPS' | 'Manual';
+    },
   ): Promise<void> => {
     setLoading(true);
     try {
       await saveLocationConsent({ consentGranted, ...location });
       if (location) {
-        Alert.alert(
-          'Location updated',
-          `${location.source === 'GPS' ? 'Current GPS location' : 'Manual location'} saved:\n${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
-        );
+        setNotice({
+          title: 'Location updated',
+          lines: [
+            `${location.source === 'GPS' ? 'Current GPS location' : 'Manual location'} saved:`,
+            `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
+          ],
+        });
       }
       await openDashboard();
     } catch (locationError) {
@@ -262,10 +294,13 @@ export default function App(): React.JSX.Element {
     setError('');
     try {
       if (!(await Location.hasServicesEnabledAsync())) {
-        throw new Error('Location services are disabled. Enable them in your phone settings and try again.');
+        throw new Error(
+          'Location services are disabled. Enable them in your phone settings and try again.',
+        );
       }
       const permission = await Location.requestForegroundPermissionsAsync();
-      if (permission.status !== 'granted') throw new Error('Location permission is required to share a team location.');
+      if (permission.status !== 'granted')
+        throw new Error('Location permission is required to share a team location.');
       const current = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
         mayShowUserSettingsDialog: true,
@@ -275,9 +310,17 @@ export default function App(): React.JSX.Element {
         longitude: current.coords.longitude,
         accuracyMeters: current.coords.accuracy ?? undefined,
       });
-      Alert.alert('Location shared', 'Your current team location was sent successfully.');
+      setNotice({
+        title: 'Location shared',
+        lines: ['Your current team location was sent successfully.'],
+      });
     } catch (locationError) {
-      setError(getErrorMessage(locationError, 'Current location is unavailable. Enable phone location services or check the app permission.'));
+      setError(
+        getErrorMessage(
+          locationError,
+          'Current location is unavailable. Enable phone location services or check the app permission.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -310,7 +353,7 @@ export default function App(): React.JSX.Element {
     setSession(null);
     setProfile(null);
     setCurrentScreen('login');
-    Alert.alert('Account deactivated', 'Your account has been deactivated.');
+    setNotice({ title: 'Account deactivated', lines: ['Your account has been deactivated.'] });
   };
 
   const handleLogout = async () => {
@@ -320,109 +363,200 @@ export default function App(): React.JSX.Element {
     setCurrentScreen('login');
   };
 
-  if (currentScreen === 'password-reset') {
-    return <PasswordResetScreen onSubmit={handlePasswordReset} loading={loading} error={error} />;
-  }
+  // Opens a page from the sidebar or a dashboard card.
+  const openPage = (key: MenuKey): void => {
+    setError('');
+    setOpenReport({ id: null, click: 0 });
+    setCurrentScreen(key);
+  };
 
-  if (currentScreen === 'location' && session) {
-    return <LocationConsentScreen onComplete={handleLocationComplete} loading={loading} error={error} />;
-  }
+  // Lets the bell know what is happening on the New reports page.
+  const handleReportsChange = useCallback((boxOpen: boolean, reportCount: number) => {
+    setBellState({ busy: boxOpen, reportCount });
+  }, []);
 
-  if (currentScreen === 'profile' && profile) {
-    return (
-      <ProfileScreen
-        profile={profile}
-        loading={loading}
-        error={error}
-        onBack={() => setCurrentScreen('dashboard')}
-        onDelete={handleDelete}
-        onSave={async (data) => {
-          setLoading(true);
-          try {
-            setProfile(await updateOwnProfile(data));
-            setCurrentScreen('dashboard');
-          } catch (profileError) {
-            setError(getErrorMessage(profileError, 'Profile update failed.'));
-          } finally {
-            setLoading(false);
-          }
-        }}
-      />
-    );
-  }
+  // Chooses the page to show.
+  const renderPage = (): React.JSX.Element => {
+    // Pages from the sidebar. A page opens only if it is in this user's own menu.
+    // The backend also checks who may use each page.
+    if (session && getMenu(session.user.role).some(({ key }) => key === currentScreen)) {
+      switch (currentScreen) {
+        // Module 1: reports and disasters
+        case 'report-incident':
+          return <ReportIncidentScreen />;
+        case 'new-reports':
+          return (
+            <NewReportsScreen
+              key={openReport.click} // A new key opens the page again for each bell click
+              openReportId={openReport.id}
+              onChange={handleReportsChange}
+            />
+          );
+        case 'manage-disasters':
+          return <ManageDisastersScreen />;
+        case 'create-disaster':
+          return <CreateDisasterScreen />;
 
-  if (currentScreen === 'delete-account') {
-    return (
-      <DeleteAccountScreen
-        onCancel={() => setCurrentScreen('dashboard')}
-        onRequestConfirmation={requestDeletionConfirmation}
-        onConfirm={completeDeletion}
-      />
-    );
-  }
+        // ADD YOUR PAGE HERE. The first 2 steps are in src/navigation/menuConfig.ts.
+        // case 'your-key':
+        //   return <YourScreen currentUser={session.user} />;
+      }
+    }
 
-  if (currentScreen === 'response-team-locations') {
-    return <ResponseTeamLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
-  }
+    if (currentScreen === 'password-reset') {
+      return <PasswordResetScreen onSubmit={handlePasswordReset} loading={loading} error={error} />;
+    }
 
-  if (currentScreen === 'emergency-locations') {
-    return <EmergencyLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
-  }
-
-  if (currentScreen === 'dashboard' && session) {
-    if (session.user.role !== 'Civilian') {
+    if (currentScreen === 'location' && session) {
       return (
-        <TeamDashboardScreen
-          session={session}
-          notifications={notifications}
-          onLocation={() => setCurrentScreen('location')}
-          onTeamLocations={() => setCurrentScreen('response-team-locations')}
-          onShareLocation={() => void handleTeamLocationUpdate()}
-          onLogout={() => void handleLogout()}
+        <LocationConsentScreen
+          onComplete={handleLocationComplete}
+          loading={loading}
+          error={error}
         />
       );
     }
+
+    if (currentScreen === 'profile' && profile) {
+      return (
+        <ProfileScreen
+          profile={profile}
+          loading={loading}
+          error={error}
+          onBack={() => setCurrentScreen('dashboard')}
+          onDelete={handleDelete}
+          onSave={async (data) => {
+            setLoading(true);
+            try {
+              setProfile(await updateOwnProfile(data));
+              setCurrentScreen('dashboard');
+            } catch (profileError) {
+              setError(getErrorMessage(profileError, 'Profile update failed.'));
+            } finally {
+              setLoading(false);
+            }
+          }}
+        />
+      );
+    }
+
+    if (currentScreen === 'delete-account') {
+      return (
+        <DeleteAccountScreen
+          onCancel={() => setCurrentScreen('dashboard')}
+          onRequestConfirmation={requestDeletionConfirmation}
+          onConfirm={completeDeletion}
+        />
+      );
+    }
+
+    if (currentScreen === 'response-team-locations') {
+      return <ResponseTeamLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+    }
+
+    if (currentScreen === 'emergency-locations') {
+      return <EmergencyLocationsScreen onBack={() => setCurrentScreen('dashboard')} />;
+    }
+
+    if (session && currentScreen !== 'login' && currentScreen !== 'register') {
+      if (session.user.role !== 'Civilian') {
+        return (
+          <TeamDashboardScreen
+            session={session}
+            notifications={notifications}
+            onLocation={() => setCurrentScreen('location')}
+            onTeamLocations={() => setCurrentScreen('response-team-locations')}
+            onShareLocation={() => void handleTeamLocationUpdate()}
+            onAdminPage={openPage}
+          />
+        );
+      }
+      return (
+        <CivilianDashboardScreen
+          session={session}
+          profile={profile}
+          notifications={notifications}
+          onProfile={() => setCurrentScreen('profile')}
+          onLocation={() => setCurrentScreen('location')}
+          onEmergencyMap={() => setCurrentScreen('emergency-locations')}
+          onReportIncident={() => setCurrentScreen('report-incident')}
+          onRefreshEmergencyInformation={() => void handleRefreshEmergencyInformation()}
+          refreshingEmergencyInformation={refreshingNotifications}
+          onDelete={handleDelete}
+        />
+      );
+    }
+
     return (
-      <CivilianDashboardScreen
-        session={session}
-        profile={profile}
-        notifications={notifications}
-        onProfile={() => setCurrentScreen('profile')}
-        onLocation={() => setCurrentScreen('location')}
-        onEmergencyMap={() => setCurrentScreen('emergency-locations')}
-        onRefreshEmergencyInformation={() => void handleRefreshEmergencyInformation()}
-        refreshingEmergencyInformation={refreshingNotifications}
-        onDelete={handleDelete}
-        onLogout={() => void handleLogout()}
-      />
+      <>
+        {currentScreen === 'login' ? (
+          <LoginScreen
+            onLogin={handleLogin}
+            onRegister={() => {
+              setError('');
+              setCurrentScreen('register');
+            }}
+            loading={loading}
+            error={error}
+          />
+        ) : (
+          <RegisterCustomerScreen
+            onRegister={handleCustomerRegister}
+            onBackToLogin={() => {
+              setError('');
+              setCurrentScreen('login');
+            }}
+            loading={loading}
+            error={error}
+          />
+        )}
+
+        <StatusBar style="dark" />
+      </>
     );
-  }
+  };
+
+  // Login, a forced password change, and the first location question have no sidebar.
+  const firstLocationQuestion = currentScreen === 'location' && !profile;
+  const showShell =
+    !['login', 'register', 'password-reset'].includes(currentScreen) && !firstLocationQuestion;
 
   return (
     <>
-      {currentScreen === 'login' ? (
-        <LoginScreen
-          onLogin={handleLogin}
-          onRegister={() => {
-            setError('');
-            setCurrentScreen('register');
-          }}
-          loading={loading}
-          error={error}
-        />
+      {session && showShell ? (
+        <AppShell
+          user={session.user}
+          activeKey={currentScreen}
+          onSelect={openPage}
+          onSignOut={() => void handleLogout()}
+          bell={
+            session.user.role === 'Administrator' && (
+              <NotificationBell
+                {...bellState}
+                onOpen={(incidentId) => {
+                  setOpenReport(({ click }) => ({ id: incidentId, click: click + 1 }));
+                  setCurrentScreen('new-reports');
+                }}
+              />
+            )
+          }
+        >
+          {renderPage()}
+        </AppShell>
       ) : (
-        <RegisterCustomerScreen
-          onRegister={handleCustomerRegister}
-          onBackToLogin={() => {
-            setError('');
-            setCurrentScreen('login');
-          }}
-          loading={loading}
-          error={error}
-        />
+        renderPage()
       )}
-
-      <StatusBar style="dark" />
+      {/* Module 2: emergency alerts pop up on every page of a logged-in civilian */}
+      {session?.user.role === 'Civilian' && !notice && <AlertPopup key={session.user.userId} />}
+      <MessageBox
+        type="success"
+        title={notice?.title ?? ''}
+        messages={notice?.lines ?? []}
+        onClose={() => {
+          notice?.then?.();
+          setNotice(null);
+        }}
+      />
     </>
   );
 }
