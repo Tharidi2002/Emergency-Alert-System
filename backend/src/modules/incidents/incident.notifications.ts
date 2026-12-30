@@ -2,6 +2,7 @@
 
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
+import { sendPush, type Device } from '../emergency-alerts/push.service';
 
 // Saves one notification for all admins, linked to the report.
 async function saveNotification(
@@ -32,6 +33,25 @@ async function saveNotification(
   }
 }
 
+// Sends a push message to every admin's devices, so they see it without DMEAS on the screen.
+async function pushToAdmins(reportName: string): Promise<void> {
+  const [devices] = await pool.query<(Device & RowDataPacket)[]>(
+    `SELECT d.DeviceToken AS token, d.Platform AS platform
+     FROM user_devices d
+     JOIN users u ON u.U_ID = d.U_ID AND u.IsDeleted = 0
+     JOIN user_info i ON i.U_ID = d.U_ID AND i.UserType = 'Administrator'
+     WHERE d.IsActive = 1`,
+  );
+  // allSettled keeps going when one device fails, for example an old one.
+  const results = await Promise.allSettled(
+    devices.map((device) => sendPush(device, reportName, 'New incident report')),
+  );
+  const failed = results.filter((result) => result.status === 'rejected');
+  if (failed.length > 0) {
+    console.error(`Push to admins failed for ${failed.length} device(s):`, failed[0].reason);
+  }
+}
+
 // The report is already saved, so a failed notification must not show the civilian an error.
 export async function notifyAdmins(
   incidentId: number,
@@ -43,6 +63,10 @@ export async function notifyAdmins(
   } catch (error) {
     console.error(`Could not notify the admins about report ${incidentId}:`, error);
   }
+  // Not waiting here, so a slow Firebase does not keep the civilian waiting.
+  void pushToAdmins(reportName).catch((error) => {
+    console.error(`Could not send a push about report ${incidentId}:`, error);
+  });
 }
 
 export interface AdminNotification {
