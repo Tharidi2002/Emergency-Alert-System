@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import CivilianDashboardScreen from '../../src/module07/screens/CivilianDashboardScreen';
 import TeamDashboardScreen from '../../src/module07/screens/TeamDashboardScreen';
-import type { UserSession } from '../../src/module07/services/api';
+import type { PersonalProfile, UserSession } from '../../src/module07/services/api';
 
 const session: UserSession = {
   accessToken: 'token',
@@ -16,10 +16,24 @@ describe('dashboards', () => {
     const onDelete = jest.fn();
     const onLogout = jest.fn();
 
+    // Issue: The test used as never to bypass a profile type mismatch.
+    // This fix constructs a typed PersonalProfile and keeps the test type-safe.
+    const profile: PersonalProfile = {
+      userId: session.user.userId,
+      username: session.user.username,
+      firstName: 'Jane',
+      middleName: null,
+      lastName: 'Doe',
+      userType: 'Civilian',
+      authorityTypeId: null,
+    };
     render(
       <CivilianDashboardScreen
         session={session}
+        /*
         profile={{ ...session.user, firstName: 'Jane', middleName: null, lastName: 'Doe', userType: 'Civilian' } as never}
+        */
+        profile={profile}
         notifications={[{ notificationId: 1, message: 'Flood warning', event: 'Disaster_Alert', createdAt: 'now' }]}
         onProfile={onProfile}
         onLocation={onLocation}

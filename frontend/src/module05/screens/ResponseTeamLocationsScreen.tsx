@@ -19,10 +19,26 @@ export default function ResponseTeamLocationsScreen({ onBack }: ResponseTeamLoca
   }, []);
 
   const mapUrl = useMemo(() => {
+    // Issue: The first-record implementation omitted other team locations.
+    /*
     const first = locations[0];
     if (!first) return '';
     const delta = 0.04;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${first.longitude - delta}%2C${first.latitude - delta}%2C${first.longitude + delta}%2C${first.latitude + delta}&layer=mapnik&marker=${first.latitude}%2C${first.longitude}`;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=...`;
+    */
+    // Issue: The old team-location embed used only the first team record.
+    // This fix creates a bounding box and marker parameters for every team location.
+    if (locations.length === 0) return '';
+    const latitudes = locations.map((location) => location.latitude);
+    const longitudes = locations.map((location) => location.longitude);
+    const south = Math.min(...latitudes) - 0.04;
+    const west = Math.min(...longitudes) - 0.04;
+    const north = Math.max(...latitudes) + 0.04;
+    const east = Math.max(...longitudes) + 0.04;
+    const markerParameters = locations
+      .map((location) => `marker=${location.latitude}%2C${location.longitude}`)
+      .join('&');
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${west}%2C${south}%2C${east}%2C${north}&layer=mapnik&${markerParameters}`;
   }, [locations]);
 
   return (

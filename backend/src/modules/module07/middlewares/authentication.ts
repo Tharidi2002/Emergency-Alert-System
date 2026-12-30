@@ -17,7 +17,24 @@ export async function authenticate(request: Request, response: Response, next: N
   }
 
   try {
+    /*
     const tokenUser = verifyAccessToken(token);
+    const activeUser = await findActiveUserById(tokenUser.userId);
+    Issue: The original outer catch below treated database lookup failures as invalid tokens.
+    */
+    let tokenUser;
+    try {
+      // Issue: The outer catch treated database failures as invalid JWT failures.
+      // This inner catch isolates token verification and preserves a 401 for bad tokens.
+      tokenUser = verifyAccessToken(token);
+    } catch {
+      response.status(401).json({
+        success: false,
+        code: 'INVALID_TOKEN',
+        message: 'The access token is invalid or expired.',
+      });
+      return;
+    }
     const activeUser = await findActiveUserById(tokenUser.userId);
 
     if (!activeUser) {

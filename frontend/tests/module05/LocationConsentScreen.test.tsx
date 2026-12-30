@@ -21,10 +21,9 @@ describe('onboarding screens', () => {
   afterEach(() => jest.clearAllMocks());
 
   it('saves a manually pinned location when GPS is not used', async () => {
-    const onComplete = jest.fn(async (consentGranted: boolean, location?: { latitude: number; longitude: number; accuracyMeters?: number; source: 'GPS' | 'Manual' }) => {
-      void consentGranted;
-      void location;
-    });
+    // Issue: The mock used void statements only to suppress unused parameter warnings.
+    // This fix leaves parameters unconsumed and verifies the exact call below.
+    const onComplete = jest.fn(async () => undefined);
     render(<LocationConsentScreen onComplete={onComplete} />);
 
     fireEvent.changeText(screen.getByPlaceholderText('Latitude'), '7.2906');
@@ -39,13 +38,27 @@ describe('onboarding screens', () => {
   });
 
   it('allows the user to continue without location tracking', async () => {
-    const onComplete = jest.fn(async (consentGranted: boolean) => {
-      void consentGranted;
-    });
+    // Issue: The mock used a void statement that did not add an assertion.
+    // This fix leaves the mock callback minimal and verifies the call below.
+    const onComplete = jest.fn(async () => undefined);
     render(<LocationConsentScreen onComplete={onComplete} />);
 
     fireEvent.press(screen.getByText('Not now — continue without tracking'));
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledWith(false));
+  });
+
+  it('rejects whitespace-only manual coordinates', async () => {
+    // Issue: Number(" ") was converted to valid zero and could submit an unintended location.
+    // This test verifies that whitespace-only coordinates are blocked.
+    const onComplete = jest.fn(async () => undefined);
+    render(<LocationConsentScreen onComplete={onComplete} />);
+
+    fireEvent.changeText(screen.getByPlaceholderText('Latitude'), ' ');
+    fireEvent.changeText(screen.getByPlaceholderText('Longitude'), ' ');
+    fireEvent.press(screen.getByText('Save pinned location'));
+
+    expect(await screen.findByText('Enter a valid latitude and longitude.')).toBeTruthy();
+    expect(onComplete).not.toHaveBeenCalled();
   });
 });

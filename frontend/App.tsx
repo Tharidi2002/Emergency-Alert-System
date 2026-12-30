@@ -27,6 +27,7 @@ import {
   requestAccountDeletion,
   resetPassword,
   saveSession,
+  subscribeAuthExpired,
   updateOwnProfile,
   type NotificationItem,
   type PersonalProfile,
@@ -47,10 +48,60 @@ export default function App(): React.JSX.Element {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [refreshingNotifications, setRefreshingNotifications] = useState(false);
 
+  /*
   useEffect(() => {
     void restoreSession();
     // The callback is intentionally defined in the component so it can update the app session state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  */
+
+  useEffect(() => {
+    // Issue: The mount effect called a closure without dependencies and suppressed exhaustive-deps.
+    // This fix performs session restoration directly and includes cleanup for a 401 expiry event.
+    let active = true;
+    void (async () => {
+      const stored = await getStoredSession();
+      if (!active || !stored) return;
+      setSession(stored);
+      if (stored.mustResetPassword && stored.user.role !== 'Civilian') {
+        setCurrentScreen('password-reset');
+        return;
+      }
+      setError('');
+      try {
+        const consent = await getLocationConsent();
+        if (!active) return;
+        if (!consent) {
+          setCurrentScreen('location');
+          return;
+        }
+      } catch (requestError) {
+        if (active) setError(getErrorMessage(requestError, 'Could not check location preferences.'));
+      }
+      setCurrentScreen('dashboard');
+      const dashboardResults = await Promise.allSettled([getOwnProfile(), getNotifications()]);
+      if (!active) return;
+      if (dashboardResults[0].status === 'fulfilled') setProfile(dashboardResults[0].value);
+      if (dashboardResults[1].status === 'fulfilled') setNotifications(dashboardResults[1].value);
+      if (dashboardResults[0].status === 'rejected' || dashboardResults[1].status === 'rejected') {
+        setError('Some dashboard information could not be loaded.');
+      }
+      if (active) void registerForEmergencyNotifications().catch(() => undefined);
+    })();
+
+    const unsubscribe = subscribeAuthExpired(() => {
+      if (!active) return;
+      setSession(null);
+      setProfile(null);
+      setNotifications([]);
+      setError('');
+      setCurrentScreen('login');
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -71,6 +122,7 @@ export default function App(): React.JSX.Element {
     return () => clearInterval(interval);
   }, [currentScreen, session?.user.role]);
 
+  /*
   const restoreSession = async () => {
     const stored = await getStoredSession();
     if (!stored) return;
@@ -81,6 +133,7 @@ export default function App(): React.JSX.Element {
     }
     await continueAfterLogin(stored);
   };
+  */
 
   const continueAfterLogin = async (activeSession: UserSession) => {
     setSession(activeSession);
@@ -99,6 +152,9 @@ export default function App(): React.JSX.Element {
 
   const openDashboard = async () => {
     setCurrentScreen('dashboard');
+    // Issue: Promise.all discarded partial dashboard data when only profile or notifications failed.
+    // This fix loads independently with Promise.allSettled and preserves successful results.
+    /*
     try {
       const [loadedProfile, loadedNotifications] = await Promise.all([
         getOwnProfile(),
@@ -110,6 +166,14 @@ export default function App(): React.JSX.Element {
     } catch (requestError) {
       setError(getErrorMessage(requestError, 'Some dashboard information could not be loaded.'));
     }
+    */
+    const dashboardResults = await Promise.allSettled([getOwnProfile(), getNotifications()]);
+    if (dashboardResults[0].status === 'fulfilled') setProfile(dashboardResults[0].value);
+    if (dashboardResults[1].status === 'fulfilled') setNotifications(dashboardResults[1].value);
+    if (dashboardResults[0].status === 'rejected' || dashboardResults[1].status === 'rejected') {
+      setError('Some dashboard information could not be loaded.');
+    }
+    void registerForEmergencyNotifications().catch(() => undefined);
   };
 
   const handleLogin = async (username: string, password: string): Promise<void> => {
