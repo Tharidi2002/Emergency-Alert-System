@@ -3,7 +3,7 @@
 import type { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { auditPool } from '../module07/config/audit-db';
-import { sendPush } from './push.service';
+import { sendPush, type Device } from './push.service';
 
 // The name of this action in the audit log.
 const ACTION = 'alert.delivery';
@@ -15,10 +15,10 @@ interface Alert {
 }
 
 // Tries all the devices of one civilian. Returns null if it worked, or the reason if it failed.
-async function sendToDevices(tokens: string[], message: string): Promise<string | null> {
-  if (tokens.length === 0) return 'This person has no registered device.';
+async function sendToDevices(devices: Device[], message: string): Promise<string | null> {
+  if (devices.length === 0) return 'This person has no registered device.';
 
-  const results = await Promise.allSettled(tokens.map((token) => sendPush(token, message)));
+  const results = await Promise.allSettled(devices.map((device) => sendPush(device, message)));
   // One device is enough, because the person has then seen the alert.
   if (results.some((result) => result.status === 'fulfilled')) return null;
 
@@ -32,15 +32,16 @@ export async function deliverAlert(
   civilianIds: number[],
   adminId: number,
 ): Promise<void> {
-  const [devices] = await pool.query<RowDataPacket[]>(
-    'SELECT U_ID AS userId, DeviceToken AS token FROM user_devices WHERE IsActive = 1 AND U_ID IN (?)',
+  const [devices] = await pool.query<(Device & { userId: number } & RowDataPacket)[]>(
+    `SELECT U_ID AS userId, DeviceToken AS token, Platform AS platform
+     FROM user_devices WHERE IsActive = 1 AND U_ID IN (?)`,
     [civilianIds],
   );
 
   const records = await Promise.all(
     civilianIds.map(async (userId) => {
-      const tokens = devices.filter((device) => device.userId === userId).map(({ token }) => token);
-      const reason = await sendToDevices(tokens, alert.message);
+      const ownDevices = devices.filter((device) => device.userId === userId);
+      const reason = await sendToDevices(ownDevices, alert.message);
       const details = { alertId: alert.id, disasterId: alert.disasterId, reason };
       return [adminId, ACTION, 'user', String(userId), JSON.stringify(details), reason === null];
     }),
@@ -57,8 +58,10 @@ export async function deliverAlert(
 
 export interface Delivery {
   userId: number;
+  username: string;
   sent: boolean;
-  reason: string | null;
+  reason: string | null; // Why it failed
+  read: boolean; // True when the person pressed OK in the app
   triedAt: string;
 }
 
@@ -66,18 +69,30 @@ export interface Delivery {
 export async function getDeliveries(disasterId: number): Promise<Delivery[]> {
   // "Z" marks the time as UTC, because the database saves UTC.
   const [rows] = await auditPool.query<RowDataPacket[]>(
-    `SELECT TargetID AS userId, IsSuccessful AS sent,
-            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(Metadata, '$.reason')), 'null') AS reason,
-            DATE_FORMAT(CreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS triedAt
-     FROM audit_logs
-     WHERE ActionCode = ? AND JSON_EXTRACT(Metadata, '$.disasterId') = ?
-     ORDER BY AuditID`,
+    `SELECT d.TargetID AS userId, d.IsSuccessful AS sent,
+            NULLIF(JSON_UNQUOTE(JSON_EXTRACT(d.Metadata, '$.reason')), 'null') AS reason,
+            EXISTS (SELECT 1 FROM audit_logs r
+                    WHERE r.ActionCode = 'alert.read' AND r.ActorUserID = d.TargetID
+                      AND r.TargetID = JSON_UNQUOTE(JSON_EXTRACT(d.Metadata, '$.alertId'))) AS wasRead,
+            DATE_FORMAT(d.CreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS triedAt
+     FROM audit_logs d
+     WHERE d.ActionCode = ? AND JSON_EXTRACT(d.Metadata, '$.disasterId') = ?
+     ORDER BY d.AuditID`,
     [ACTION, disasterId],
+  );
+  if (rows.length === 0) return [];
+
+  // The names are in the main database, so they need their own query.
+  const [users] = await pool.query<RowDataPacket[]>(
+    'SELECT U_ID AS id, Username AS username FROM users WHERE U_ID IN (?)',
+    [rows.map((row) => Number(row.userId))],
   );
   return rows.map((row) => ({
     userId: Number(row.userId),
+    username: users.find(({ id }) => id === Number(row.userId))?.username ?? 'Unknown user',
     sent: Boolean(row.sent),
     reason: row.reason,
+    read: Boolean(row.wasRead),
     triedAt: row.triedAt,
   }));
 }

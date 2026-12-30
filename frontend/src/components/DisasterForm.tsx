@@ -92,7 +92,7 @@ export function DisasterForm({ start, buttonText, onSave }: DisasterFormProps): 
       />
 
       <Text className={labelStyle}>Disaster type</Text>
-      <OptionPills options={types} selectedId={typeId} onSelect={chooseType} />
+      <OptionPills options={types} selectedId={typeId} onSelect={chooseType} showIcons />
 
       {/* Severity appears only after a disaster type is chosen */}
       {selectedType && (

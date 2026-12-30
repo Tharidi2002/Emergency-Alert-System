@@ -25,6 +25,10 @@ const SAFETY_ADVICE: { word: string; advice: string }[] = [
     advice: 'Stay inside, away from doors and windows. Unplug electrical items.',
   },
   {
+    word: 'storm',
+    advice: 'Stay inside, away from doors and windows. Unplug electrical items.',
+  },
+  {
     word: 'lightning',
     advice: 'Go inside a building or car. Keep away from tall trees, water and metal.',
   },

@@ -2,12 +2,14 @@
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ManageDisastersScreen } from '../src/screens/ManageDisastersScreen';
+import * as alertApi from '../src/services/alertApi';
 import * as api from '../src/services/incidentApi';
 
 // These parts need a real phone or browser, so they are replaced with empty ones.
 jest.mock('../src/module07/services/api', () => ({ apiClient: {} }));
 jest.mock('expo-location', () => ({}));
 jest.mock('../src/services/incidentApi');
+jest.mock('../src/services/alertApi');
 // The map and the photos need a real phone or browser, so they are left out here.
 jest.mock('../src/components/LocationMap', () => ({ LocationMap: () => null }));
 jest.mock('../src/components/EvidenceList', () => ({ EvidenceList: () => null }));
@@ -15,6 +17,7 @@ jest.mock('../src/components/EvidenceList', () => ({ EvidenceList: () => null })
 jest.setTimeout(30000); // Gives slow computers enough time
 
 const mockApi = jest.mocked(api);
+const mockDeliveries = jest.mocked(alertApi.getAlertDeliveries);
 
 const disaster = {
   id: 3,
@@ -40,6 +43,7 @@ const report = {
 };
 
 beforeEach(() => {
+  mockDeliveries.mockResolvedValue([]);
   mockApi.getDisasters.mockResolvedValue([disaster]);
   mockApi.getDisaster.mockResolvedValue({ ...disaster, reports: [report] });
   mockApi.getReportOptions.mockResolvedValue([
@@ -55,6 +59,22 @@ it('shows a disaster together with its reports', async () => {
 
   expect(await screen.findByText('Reports (1)')).toBeTruthy();
   expect(screen.getByText('Water in houses')).toBeTruthy();
+});
+
+it('shows who got the alert, and why one failed (US-AN-003)', async () => {
+  const triedAt = '2026-12-30T08:36:00Z';
+  mockDeliveries.mockResolvedValue([
+    { userId: 1, username: 'jane', sent: true, reason: null, read: true, triedAt },
+    { userId: 2, username: 'sam', sent: false, reason: 'No device.', read: false, triedAt },
+  ]);
+  render(<ManageDisastersScreen />);
+
+  fireEvent.press(await screen.findByText('Colombo Flood'));
+
+  expect(await screen.findByText('jane')).toBeTruthy();
+  expect(screen.getByText('Push sent')).toBeTruthy();
+  expect(screen.getByText(/No device\./)).toBeTruthy();
+  expect(mockDeliveries).toHaveBeenCalledWith(3);
 });
 
 it('saves the changes and shows a message box', async () => {

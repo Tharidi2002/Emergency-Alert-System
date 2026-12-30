@@ -3,6 +3,7 @@
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { DisasterTypeIcon } from '../components/DisasterTypeIcon';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
 import { RejectBox } from '../components/RejectBox';
@@ -118,7 +119,8 @@ export function NewReportsScreen({
               report.id === openedId ? 'border-brand' : 'border-slate-200'
             }`}
           >
-            <View className="flex-row items-start justify-between gap-3">
+            <View className="flex-row items-center justify-between gap-3">
+              <DisasterTypeIcon type={report.type} />
               <Text className="flex-1 text-base font-bold text-navy">{report.name}</Text>
               <View className={`rounded-full px-3 py-1 ${severityColour(report.severity)}`}>
                 <Text className="text-xs font-bold text-white">{report.severity}</Text>

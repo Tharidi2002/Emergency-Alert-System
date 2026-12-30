@@ -82,7 +82,8 @@ export async function alertCivilians(disasterId: number, adminId: number): Promi
     if (alertId === null) {
       return { saved: false, civilians: 0, message: 'This disaster already has an alert.' };
     }
-    await deliverAlert({ id: alertId, disasterId, message }, civilians, adminId).catch((error) => {
+    // Not waiting here, so a slow Firebase does not keep the admin waiting.
+    void deliverAlert({ id: alertId, disasterId, message }, civilians, adminId).catch((error) => {
       // The alert is saved, so the civilian still sees it inside the app.
       console.error(`Could not deliver alert ${alertId}:`, error);
     });

@@ -3,7 +3,9 @@
 import { isAxiosError } from 'axios';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { AlertDeliveries } from '../components/AlertDeliveries';
 import { DisasterForm } from '../components/DisasterForm';
+import { DisasterTypeIcon } from '../components/DisasterTypeIcon';
 import { EvidenceList } from '../components/EvidenceList';
 import { MessageBox } from '../components/MessageBox';
 import { MoveBox } from '../components/MoveBox';
@@ -143,7 +145,8 @@ export function ManageDisastersScreen(): React.JSX.Element {
                 onPress={() => openDisaster(disaster.id)}
                 className={`mt-4 ${cardStyle}`}
               >
-                <View className="flex-row items-start justify-between gap-3">
+                <View className="flex-row items-center justify-between gap-3">
+                  <DisasterTypeIcon type={disaster.type} />
                   <Text className="flex-1 text-base font-bold text-navy">{disaster.name}</Text>
                   <SeverityBadge severity={disaster.severity} />
                 </View>
@@ -240,6 +243,8 @@ function DisasterPage({
           <Text className="font-bold text-white">Edit</Text>
         </Pressable>
       </View>
+
+      <AlertDeliveries disasterId={disaster.id} onError={onError} />
 
       <Text className="mt-6 text-lg font-bold text-navy">Reports ({disaster.reports.length})</Text>
       {disaster.reports.length === 0 && (
