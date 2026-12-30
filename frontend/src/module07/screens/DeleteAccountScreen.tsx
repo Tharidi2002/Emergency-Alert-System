@@ -30,12 +30,18 @@ export default function DeleteAccountScreen({
   };
 
   const confirm = async () => {
+    // Issue: A successful confirmation left loading true because loading was reset
+    // only in the error branch. The fix uses finally to clear loading for success and failure.
     setError('');
     setLoading(true);
     try {
       await onConfirm(confirmationToken);
     } catch (confirmError) {
       setError(confirmError instanceof Error ? confirmError.message : 'Could not delete the account.');
+      /*
+      setLoading(false);
+      */
+    } finally {
       setLoading(false);
     }
   };

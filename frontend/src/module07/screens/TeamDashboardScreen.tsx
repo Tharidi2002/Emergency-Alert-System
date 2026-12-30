@@ -19,7 +19,10 @@ export default function TeamDashboardScreen({ session, notifications, onLocation
           <View className="flex-row items-center justify-between">
             <View>
               <Text className="text-sm text-slate-300">DMEAS operations</Text>
-              <Text className="mt-1 text-2xl font-extrabold text-white">{session.user.role.replace('_', ' ')}</Text>
+              {/* Issue: replace replaces only one underscore in roles with multiple underscores.
+                  replaceAll makes role labels complete and user-friendly. */}
+              {/* Original expression: session.user.role.replace('_', ' ') */}
+              <Text className="mt-1 text-2xl font-extrabold text-white">{session.user.role.replaceAll('_', ' ')}</Text>
             </View>
             <Pressable onPress={onLogout}><Text className="font-semibold text-dmeas-orange">Sign out</Text></Pressable>
           </View>

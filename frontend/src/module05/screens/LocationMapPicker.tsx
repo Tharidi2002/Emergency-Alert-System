@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 
 interface LocationMapPickerProps {
@@ -8,6 +8,7 @@ interface LocationMapPickerProps {
 }
 
 export default function LocationMapPicker({ latitude, longitude, onChange }: LocationMapPickerProps): React.JSX.Element {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const mapDocument = useMemo(() => `<!doctype html>
 <html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -27,10 +28,28 @@ export default function LocationMapPicker({ latitude, longitude, onChange }: Loc
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent<{ type?: string; latitude?: number; longitude?: number }>) => {
+      // Issue: The iframe listener accepted messages from every window and did not validate coordinates.
+      // This fix verifies the source window and rejects non-finite or out-of-range coordinates.
       if (event.data?.type !== 'dmeas-location-pin') return;
+      /*
       if (typeof event.data.latitude === 'number' && typeof event.data.longitude === 'number') {
         onChange(event.data.latitude, event.data.longitude);
       }
+      */
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      const nextLatitude = event.data.latitude;
+      const nextLongitude = event.data.longitude;
+      if (
+        typeof nextLatitude !== 'number' ||
+        typeof nextLongitude !== 'number' ||
+        !Number.isFinite(nextLatitude) ||
+        !Number.isFinite(nextLongitude) ||
+        nextLatitude < -90 ||
+        nextLatitude > 90 ||
+        nextLongitude < -180 ||
+        nextLongitude > 180
+      ) return;
+      onChange(nextLatitude, nextLongitude);
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
@@ -39,6 +58,7 @@ export default function LocationMapPicker({ latitude, longitude, onChange }: Loc
   return (
     <View className="mt-5 h-64 overflow-hidden rounded-2xl border border-slate-200">
       {React.createElement('iframe', {
+        ref: iframeRef,
         title: 'Interactive OpenStreetMap location picker',
         srcDoc: mapDocument,
         style: { width: '100%', height: '100%', border: 0 },

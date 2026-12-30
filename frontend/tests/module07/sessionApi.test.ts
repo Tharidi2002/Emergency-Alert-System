@@ -39,4 +39,13 @@ describe('frontend session storage', () => {
     await clearStoredSession();
     expect(mockedStorage.multiRemove).toHaveBeenCalledWith(['@dmeas/access-token', '@dmeas/session']);
   });
+
+  it('clears malformed persisted session shapes', async () => {
+    // Issue: JSON parsing alone accepted malformed objects as UserSession.
+    // This test verifies that the runtime shape guard clears and rejects them.
+    mockedStorage.getItem.mockResolvedValue(JSON.stringify({ accessToken: 'only-a-token' }));
+
+    await expect(getStoredSession()).resolves.toBeNull();
+    expect(mockedStorage.multiRemove).toHaveBeenCalledWith(['@dmeas/access-token', '@dmeas/session']);
+  });
 });
