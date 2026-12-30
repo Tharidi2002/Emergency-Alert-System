@@ -4,6 +4,7 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { buildAlertMessage, type AlertDetails } from './alert.message';
 import { AlertError, findNearbyCivilians, getAlertRadius } from './civilian.service';
+import { deliverAlert } from './delivery.service';
 
 // What happened, in words the admin can understand.
 export interface AlertResult {
@@ -26,12 +27,12 @@ async function getAlertDetails(disasterId: number): Promise<AlertDetails> {
   return rows[0];
 }
 
-// Saves the alert once for each disaster. Returns false if it was already saved.
+// Saves the alert once for each disaster. Returns its ID, or null if it was already saved.
 async function saveAlertOnce(
   disasterId: number,
   message: string,
   adminId: number,
-): Promise<boolean> {
+): Promise<number | null> {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
@@ -43,7 +44,7 @@ async function saveAlertOnce(
     );
     if (alerts.length > 0) {
       await connection.rollback();
-      return false;
+      return null;
     }
 
     const [result] = await connection.query<ResultSetHeader>(
@@ -56,7 +57,7 @@ async function saveAlertOnce(
       [result.insertId],
     );
     await connection.commit();
-    return true;
+    return result.insertId;
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -76,10 +77,14 @@ export async function alertCivilians(disasterId: number, adminId: number): Promi
     }
 
     const message = buildAlertMessage(await getAlertDetails(disasterId));
-    const saved = await saveAlertOnce(disasterId, message, adminId);
-    if (!saved) {
+    const alertId = await saveAlertOnce(disasterId, message, adminId);
+    if (alertId === null) {
       return { saved: false, civilians: 0, message: 'This disaster already has an alert.' };
     }
+    await deliverAlert({ id: alertId, disasterId, message }, civilians, adminId).catch((error) => {
+      // The alert is saved, so the civilian still sees it inside the app.
+      console.error(`Could not deliver alert ${alertId}:`, error);
+    });
     return {
       saved: true,
       civilians: civilians.length,
