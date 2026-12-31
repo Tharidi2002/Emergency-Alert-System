@@ -6,6 +6,7 @@ import {
   getCategoryReport,
   getDashboardReport,
   getRegionReport,
+  getResourceUtilisationReport,
   getResponseTimeReport,
 } from './reports.controller';
 
@@ -19,6 +20,7 @@ reportsRouter.get('/dashboard', getDashboardReport);
 reportsRouter.get('/categories', getCategoryReport);
 reportsRouter.get('/response-times', getResponseTimeReport);
 reportsRouter.get('/regions', getRegionReport);
+reportsRouter.get('/resources', getResourceUtilisationReport);
 reportsRouter.get('/export/csv', exportCsvReport);
 reportsRouter.get('/export/pdf', exportPdfReport);
 

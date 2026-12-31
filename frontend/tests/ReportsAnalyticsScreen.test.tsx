@@ -111,6 +111,43 @@ const SAMPLE_RESPONSE = {
       coordinates: { latitude: 6.9271, longitude: 79.8612 },
     },
   ],
+  resources: {
+    totalRegisteredTeams: 2,
+    deployedTeams: 1,
+    idleTeams: 1,
+    utilisationRatePercent: 50,
+    totalAllocations: 1,
+    activeAllocations: 1,
+    totalDispatches: 1,
+    activeDispatches: 0,
+    completedDispatches: 1,
+    byAuthority: [
+      {
+        authorityTypeId: 3,
+        authorityName: 'Disaster Management Centre',
+        registeredTeams: 2,
+        deployedTeams: 1,
+        allocationCount: 1,
+        activeAllocations: 1,
+        dispatchCount: 1,
+        activeDispatches: 0,
+        completedDispatches: 1,
+        utilisationRatePercent: 50,
+      },
+    ],
+    teams: [
+      {
+        responderUserId: 42,
+        responderName: 'Alpha Rescue Team',
+        authorityName: 'Disaster Management Centre',
+        totalAssignments: 1,
+        activeAssignments: 0,
+        completedAssignments: 1,
+        latestStatus: 'Resolved',
+        avgHandlingMinutes: 90,
+      },
+    ],
+  },
   disasters: [
     {
       disasterId: 10,
@@ -189,5 +226,17 @@ describe('ReportsAnalyticsScreen', () => {
     render(<ReportsAnalyticsScreen actor={CIVILIAN_ACTOR} />);
     expect(screen.getByText('Access Restricted')).toBeTruthy();
     expect(mockGetAnalyticsDashboard).not.toHaveBeenCalled();
+  });
+
+  it('renders resource utilisation breakdown when selecting the Resource Utilisation tab', async () => {
+    mockGetAnalyticsDashboard.mockResolvedValueOnce(SAMPLE_RESPONSE);
+    render(<ReportsAnalyticsScreen actor={OFFICER_ACTOR} />);
+
+    const tab = await screen.findByText('Resource Utilisation');
+    fireEvent.press(tab);
+
+    expect(await screen.findByText('50%')).toBeTruthy();
+    expect(screen.getByText('Alpha Rescue Team')).toBeTruthy();
+    expect(screen.getByText('50% utilised')).toBeTruthy();
   });
 });

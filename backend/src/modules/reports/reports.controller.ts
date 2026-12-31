@@ -136,6 +136,24 @@ export async function getRegionReport(
   }
 }
 
+export async function getResourceUtilisationReport(
+  request: Request,
+  response: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const filters = parseFilters(request);
+    const data = await getAnalyticsDashboard(filters, requireActor(request));
+    response.status(200).json({
+      generatedAt: data.generatedAt,
+      filters: data.filters,
+      resources: data.resources,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function exportCsvReport(
   request: Request,
   response: Response,

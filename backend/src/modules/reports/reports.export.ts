@@ -78,6 +78,54 @@ export function buildReportTable(
     };
   }
 
+  if (reportType === 'resources') {
+    if (data.resources.teams.length > 0) {
+      return {
+        title: 'Resource & Team Utilisation Report',
+        headers: [
+          'Responder Team',
+          'Authority',
+          'Dispatches',
+          'Active',
+          'Completed',
+          'Latest Status',
+          'Avg Handle (min)',
+        ],
+        rows: data.resources.teams.map((item) => [
+          item.responderName,
+          item.authorityName,
+          String(item.totalAssignments),
+          String(item.activeAssignments),
+          String(item.completedAssignments),
+          item.latestStatus,
+          formatNumber(item.avgHandlingMinutes),
+        ]),
+      };
+    }
+
+    return {
+      title: 'Authority Resource Utilisation Report',
+      headers: [
+        'Authority',
+        'Registered',
+        'Deployed',
+        'Utilisation (%)',
+        'Allocations',
+        'Dispatches',
+        'Completed',
+      ],
+      rows: data.resources.byAuthority.map((item) => [
+        item.authorityName,
+        String(item.registeredTeams),
+        String(item.deployedTeams),
+        `${item.utilisationRatePercent}%`,
+        String(item.allocationCount),
+        String(item.dispatchCount),
+        String(item.completedDispatches),
+      ]),
+    };
+  }
+
   if (reportType === 'incidents') {
     return {
       title: 'Historical Incidents Report',
@@ -240,11 +288,16 @@ export function buildPdfBuffer(
 
     drawRect(marginX, y - 34, contentWidth, 34, [0.95, 0.97, 0.99]);
     const summaryText =
-      `Disasters: ${data.summary.totalDisasters}   |   ` +
-      `Incidents: ${data.summary.totalIncidents}   |   ` +
-      `Resolved: ${data.summary.resolvedIncidents}   |   ` +
-      `Avg Dispatch: ${formatNumber(data.summary.avgDispatchMinutes, 'm')}   |   ` +
-      `Avg Resolve: ${formatNumber(data.summary.avgResolutionMinutes, 'm')}`;
+      reportType === 'resources'
+        ? `Teams: ${data.resources.deployedTeams}/${data.resources.totalRegisteredTeams} (${data.resources.utilisationRatePercent}%)   |   ` +
+          `Allocations: ${data.resources.totalAllocations}   |   ` +
+          `Dispatches: ${data.resources.totalDispatches}   |   ` +
+          `Completed: ${data.resources.completedDispatches}`
+        : `Disasters: ${data.summary.totalDisasters}   |   ` +
+          `Incidents: ${data.summary.totalIncidents}   |   ` +
+          `Resolved: ${data.summary.resolvedIncidents}   |   ` +
+          `Avg Dispatch: ${formatNumber(data.summary.avgDispatchMinutes, 'm')}   |   ` +
+          `Avg Resolve: ${formatNumber(data.summary.avgResolutionMinutes, 'm')}`;
     drawText(marginX + 10, y - 20, summaryText, 8.5, true, [0.047, 0.153, 0.259]);
     y -= 50;
   };

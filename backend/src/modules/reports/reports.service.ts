@@ -13,6 +13,9 @@ import type {
   ReportFilters,
   ResponseTimeReport,
   SeverityBreakdownItem,
+  AuthorityResourceItem,
+  ResourceUtilisationReport,
+  TeamUtilisationItem,
   TrendPoint,
 } from './reports.types';
 
@@ -598,11 +601,377 @@ function buildRegionReport(
     .sort((a, b) => b.disasterCount + b.incidentCount - (a.disasterCount + a.incidentCount));
 }
 
+interface AllocationResourceRow extends mysql.RowDataPacket {
+  AL_ID: number;
+  IN_ID: number;
+  AllocationStatus: string;
+  AllocationAddedAt: Date | string;
+  AuthorityTypeID: number | null;
+  AuthorityName: string;
+  TA_ID: number | null;
+  AllocatedTo: number | null;
+  ResponderName: string | null;
+  ResponderUsername: string | null;
+  TeamAddedAt: Date | string | null;
+  TeamStatusName: string | null;
+  IncidentStatusName: string;
+  TeamCompletedAt: Date | string | null;
+  IncidentResolvedAt: Date | string | null;
+  RegionNames: string | null;
+}
+
+interface RegisteredTeamRow extends mysql.RowDataPacket {
+  U_ID: number;
+  ResponderName: string | null;
+  Username: string;
+  AuthorityTypeID: number | null;
+  AuthorityName: string;
+}
+
+const CLOSED_ALLOCATION_STATUSES = new Set([
+  'completed',
+  'resolved',
+  'closed',
+  'cancelled',
+  'rejected',
+]);
+
+async function fetchResourceRawData(
+  filters: ReportFilters,
+  actor?: ActorContext,
+): Promise<{
+  allocationRows: AllocationResourceRow[];
+  registeredTeamRows: RegisteredTeamRow[];
+}> {
+  const allocFilter = buildWhereParts('i.RecordedAt', filters);
+  const allocClauses = ['i.IsDeleted = 0', ...allocFilter.clauses];
+  const allocParams: SqlParam[] = [...allocFilter.params];
+
+  const teamClauses = ['u.IsDeleted = 0', 'u.AccAval = 1', "ui.UserType = 'Emergency_Team'"];
+  const teamParams: SqlParam[] = [];
+
+  if (actor?.role === 'Government_Officer') {
+    if (actor.authorityTypeId === undefined) {
+      throw new HttpError(403, 'Government officer account has no verified authority membership.');
+    }
+    allocClauses.push('officer_ui.AuthorityTypeID = ?');
+    allocParams.push(actor.authorityTypeId);
+    teamClauses.push('ui.AuthorityTypeID = ?');
+    teamParams.push(actor.authorityTypeId);
+  }
+
+  const [rawAllocations, rawRegisteredTeams] = await Promise.all([
+    executeReadQuery<AllocationResourceRow[]>(
+      `SELECT
+         ia.AL_ID,
+         ia.IN_ID,
+         ia.AllocationStatus,
+         ia.AddedAt AS AllocationAddedAt,
+         officer_ui.AuthorityTypeID,
+         COALESCE(at.AuthorityName, 'Unassigned Authority') AS AuthorityName,
+         ta.TA_ID,
+         ta.AllocatedTo,
+         TRIM(CONCAT_WS(' ', team_ui.F_Name, team_ui.M_Name, team_ui.L_Name)) AS ResponderName,
+         team_u.Username AS ResponderUsername,
+         ta.AddedAt AS TeamAddedAt,
+         tst.StatusName AS TeamStatusName,
+         inc_st.StatusName AS IncidentStatusName,
+         (
+           SELECT MIN(tsh.ChangedAt)
+           FROM team_allocation_status_history tsh
+           INNER JOIN status_types st_done ON tsh.ST_ID = st_done.ST_ID
+           WHERE tsh.TA_ID = ta.TA_ID
+             AND LOWER(st_done.StatusName) IN ('resolved', 'closed', 'completed')
+         ) AS TeamCompletedAt,
+         (
+           SELECT MIN(ish.EffectedAt)
+           FROM incident_status ish
+           INNER JOIN status_types st_inc_done ON ish.ST_ID = st_inc_done.ST_ID
+           WHERE ish.IN_ID = i.IN_ID
+             AND LOWER(st_inc_done.StatusName) IN ('resolved', 'closed', 'completed')
+         ) AS IncidentResolvedAt,
+         (
+           SELECT GROUP_CONCAT(DISTINCT da.AreaName ORDER BY da.AreaName SEPARATOR ', ')
+           FROM disaster_areas da
+           WHERE da.DI_ID = di.DI_ID
+         ) AS RegionNames
+       FROM incident_allocation ia
+       INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
+       INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
+       INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
+       INNER JOIN status_types inc_st ON i.StatusID = inc_st.ST_ID
+       LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
+       LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
+       LEFT JOIN authority_types at ON officer_ui.AuthorityTypeID = at.AT_ID
+       LEFT JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID
+       LEFT JOIN user_info team_ui ON ta.AllocatedTo = team_ui.U_ID
+       LEFT JOIN users team_u ON ta.AllocatedTo = team_u.U_ID
+       LEFT JOIN status_types tst ON ta.CurrentStatusID = tst.ST_ID
+       WHERE ${allocClauses.join(' AND ')}
+       ORDER BY ia.AddedAt DESC, ta.AddedAt DESC`,
+      allocParams,
+    ),
+    executeReadQuery<RegisteredTeamRow[]>(
+      `SELECT
+         u.U_ID,
+         TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ResponderName,
+         u.Username,
+         ui.AuthorityTypeID,
+         COALESCE(at.AuthorityName, 'Unassigned Authority') AS AuthorityName
+       FROM users u
+       INNER JOIN user_info ui ON u.U_ID = ui.U_ID
+       LEFT JOIN authority_types at ON ui.AuthorityTypeID = at.AT_ID
+       WHERE ${teamClauses.join(' AND ')}
+       ORDER BY AuthorityName ASC, ResponderName ASC`,
+      teamParams,
+    ),
+  ]);
+
+  const allocationRows = (rawAllocations ?? []).filter((row) =>
+    matchesRegion(row.RegionNames, filters.region),
+  );
+  const registeredTeamRows = rawRegisteredTeams ?? [];
+
+  return { allocationRows, registeredTeamRows };
+}
+
+function buildResourceUtilisationReport(
+  allocationRows: AllocationResourceRow[],
+  registeredTeamRows: RegisteredTeamRow[],
+): ResourceUtilisationReport {
+  const authorityMap = new Map<
+    string,
+    {
+      authorityTypeId: number | null;
+      authorityName: string;
+      registeredTeamIds: Set<number>;
+      deployedTeamIds: Set<number>;
+      allocationIds: Set<number>;
+      activeAllocationIds: Set<number>;
+      dispatchCount: number;
+      activeDispatches: number;
+      completedDispatches: number;
+    }
+  >();
+
+  const ensureAuthority = (authorityTypeId: number | null, authorityName: string) => {
+    const key = authorityTypeId !== null ? `id:${authorityTypeId}` : `name:${authorityName}`;
+    let entry = authorityMap.get(key);
+    if (!entry) {
+      entry = {
+        authorityTypeId,
+        authorityName: authorityName || 'Unassigned Authority',
+        registeredTeamIds: new Set<number>(),
+        deployedTeamIds: new Set<number>(),
+        allocationIds: new Set<number>(),
+        activeAllocationIds: new Set<number>(),
+        dispatchCount: 0,
+        activeDispatches: 0,
+        completedDispatches: 0,
+      };
+      authorityMap.set(key, entry);
+    }
+    return entry;
+  };
+
+  const teamMap = new Map<
+    number,
+    {
+      responderUserId: number;
+      responderName: string;
+      authorityName: string;
+      totalAssignments: number;
+      activeAssignments: number;
+      completedAssignments: number;
+      latestStatus: string | null;
+      handlingMinutes: Array<number | null>;
+    }
+  >();
+
+  for (const reg of registeredTeamRows) {
+    const userId = Number(reg.U_ID);
+    const authorityId = reg.AuthorityTypeID !== null ? Number(reg.AuthorityTypeID) : null;
+    const authorityName = reg.AuthorityName || 'Unassigned Authority';
+    const responderName = (reg.ResponderName && reg.ResponderName.trim()) || reg.Username || `Team #${userId}`;
+
+    const authEntry = ensureAuthority(authorityId, authorityName);
+    authEntry.registeredTeamIds.add(userId);
+
+    if (!teamMap.has(userId)) {
+      teamMap.set(userId, {
+        responderUserId: userId,
+        responderName,
+        authorityName,
+        totalAssignments: 0,
+        activeAssignments: 0,
+        completedAssignments: 0,
+        latestStatus: null,
+        handlingMinutes: [],
+      });
+    }
+  }
+
+  const seenAllocations = new Map<number, boolean>();
+  const seenDispatches = new Set<number>();
+  const deployedTeamIds = new Set<number>();
+
+  let totalDispatches = 0;
+  let activeDispatches = 0;
+  let completedDispatches = 0;
+
+  for (const row of allocationRows) {
+    const allocationId = Number(row.AL_ID);
+    const authorityId = row.AuthorityTypeID !== null ? Number(row.AuthorityTypeID) : null;
+    const authorityName = row.AuthorityName || 'Unassigned Authority';
+    const authEntry = ensureAuthority(authorityId, authorityName);
+
+    const allocationActive = !CLOSED_ALLOCATION_STATUSES.has(
+      (row.AllocationStatus || '').trim().toLowerCase(),
+    );
+
+    if (!seenAllocations.has(allocationId)) {
+      seenAllocations.set(allocationId, allocationActive);
+      authEntry.allocationIds.add(allocationId);
+      if (allocationActive) {
+        authEntry.activeAllocationIds.add(allocationId);
+      }
+    }
+
+    if (row.TA_ID !== null && row.AllocatedTo !== null) {
+      const dispatchId = Number(row.TA_ID);
+      if (seenDispatches.has(dispatchId)) {
+        continue;
+      }
+      seenDispatches.add(dispatchId);
+
+      const responderId = Number(row.AllocatedTo);
+      const responderName =
+        (row.ResponderName && row.ResponderName.trim()) ||
+        row.ResponderUsername ||
+        `Team #${responderId}`;
+      const teamStatus = row.TeamStatusName || 'Dispatched';
+      const isCompleted =
+        CLOSED_STATUSES.has(teamStatus.trim().toLowerCase()) ||
+        CLOSED_STATUSES.has((row.IncidentStatusName || '').trim().toLowerCase());
+
+      deployedTeamIds.add(responderId);
+      authEntry.deployedTeamIds.add(responderId);
+      authEntry.dispatchCount += 1;
+      totalDispatches += 1;
+
+      if (isCompleted) {
+        authEntry.completedDispatches += 1;
+        completedDispatches += 1;
+      } else {
+        authEntry.activeDispatches += 1;
+        activeDispatches += 1;
+      }
+
+      let teamEntry = teamMap.get(responderId);
+      if (!teamEntry) {
+        teamEntry = {
+          responderUserId: responderId,
+          responderName,
+          authorityName,
+          totalAssignments: 0,
+          activeAssignments: 0,
+          completedAssignments: 0,
+          latestStatus: null,
+          handlingMinutes: [],
+        };
+        teamMap.set(responderId, teamEntry);
+      }
+
+      teamEntry.totalAssignments += 1;
+      if (isCompleted) {
+        teamEntry.completedAssignments += 1;
+      } else {
+        teamEntry.activeAssignments += 1;
+      }
+      if (!teamEntry.latestStatus) {
+        teamEntry.latestStatus = teamStatus;
+      }
+
+      const startIso = toIsoString(row.TeamAddedAt);
+      const endIso = toIsoString(row.TeamCompletedAt) ?? toIsoString(row.IncidentResolvedAt);
+      teamEntry.handlingMinutes.push(minutesBetween(startIso, endIso));
+    }
+  }
+
+  const byAuthority: AuthorityResourceItem[] = Array.from(authorityMap.values())
+    .map((entry) => {
+      const registeredTeams = entry.registeredTeamIds.size;
+      const deployed = entry.deployedTeamIds.size;
+      const denominator = Math.max(registeredTeams, deployed);
+      const utilisationRatePercent =
+        denominator > 0 ? Math.min(100, Math.round((deployed / denominator) * 1000) / 10) : 0;
+
+      return {
+        authorityTypeId: entry.authorityTypeId,
+        authorityName: entry.authorityName,
+        registeredTeams,
+        deployedTeams: deployed,
+        allocationCount: entry.allocationIds.size,
+        activeAllocations: entry.activeAllocationIds.size,
+        dispatchCount: entry.dispatchCount,
+        activeDispatches: entry.activeDispatches,
+        completedDispatches: entry.completedDispatches,
+        utilisationRatePercent,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.dispatchCount - a.dispatchCount ||
+        b.allocationCount - a.allocationCount ||
+        a.authorityName.localeCompare(b.authorityName),
+    );
+
+  const teams: TeamUtilisationItem[] = Array.from(teamMap.values())
+    .map((entry) => ({
+      responderUserId: entry.responderUserId,
+      responderName: entry.responderName,
+      authorityName: entry.authorityName,
+      totalAssignments: entry.totalAssignments,
+      activeAssignments: entry.activeAssignments,
+      completedAssignments: entry.completedAssignments,
+      latestStatus: entry.latestStatus ?? 'Standby',
+      avgHandlingMinutes: averageOrNull(entry.handlingMinutes),
+    }))
+    .sort(
+      (a, b) =>
+        b.totalAssignments - a.totalAssignments ||
+        b.activeAssignments - a.activeAssignments ||
+        a.responderName.localeCompare(b.responderName),
+    );
+
+  const totalRegisteredTeams = registeredTeamRows.length;
+  const deployedTeams = deployedTeamIds.size;
+  const totalPool = Math.max(totalRegisteredTeams, deployedTeams);
+  const utilisationRatePercent =
+    totalPool > 0 ? Math.min(100, Math.round((deployedTeams / totalPool) * 1000) / 10) : 0;
+  const activeAllocations = Array.from(seenAllocations.values()).filter(Boolean).length;
+
+  return {
+    totalRegisteredTeams,
+    deployedTeams,
+    idleTeams: Math.max(0, totalRegisteredTeams - deployedTeams),
+    utilisationRatePercent,
+    totalAllocations: seenAllocations.size,
+    activeAllocations,
+    totalDispatches,
+    activeDispatches,
+    completedDispatches,
+    byAuthority,
+    teams,
+  };
+}
+
 export async function getAnalyticsDashboard(
   filters: ReportFilters,
   actor?: ActorContext,
 ): Promise<AnalyticsDashboardResponse> {
   const { disasterRows, incidentRows } = await fetchRawData(filters, actor);
+  const { allocationRows, registeredTeamRows } = await fetchResourceRawData(filters, actor);
 
   const disasters = buildDisasterRecords(disasterRows);
   const incidents = buildIncidentRecords(incidentRows);
@@ -611,6 +980,7 @@ export async function getAnalyticsDashboard(
   const trends = buildTrends(disasters, incidents);
   const responseTimes = buildResponseTimeReport(incidents);
   const regions = buildRegionReport(disasterRows, incidentRows);
+  const resources = buildResourceUtilisationReport(allocationRows, registeredTeamRows);
 
   const resolvedIncidents = incidents.filter((item) =>
     CLOSED_STATUSES.has(item.status.trim().toLowerCase()),
@@ -643,6 +1013,7 @@ export async function getAnalyticsDashboard(
     trends,
     responseTimes,
     regions,
+    resources,
     disasters,
     filterOptions: {
       categories,

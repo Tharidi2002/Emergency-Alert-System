@@ -115,6 +115,44 @@ const SAMPLE_INCIDENTS = [
   },
 ];
 
+const SAMPLE_ALLOCATIONS = [
+  {
+    AL_ID: 501,
+    IN_ID: 101,
+    AllocationStatus: 'Active',
+    AllocationAddedAt: '2026-12-15T08:25:00.000Z',
+    AuthorityTypeID: 3,
+    AuthorityName: 'Disaster Management Centre',
+    TA_ID: 701,
+    AllocatedTo: 42,
+    ResponderName: 'Alpha Rescue Team',
+    ResponderUsername: 'alpha_rescue',
+    TeamAddedAt: '2026-12-15T08:30:00.000Z',
+    TeamStatusName: 'Resolved',
+    IncidentStatusName: 'Resolved',
+    TeamCompletedAt: '2026-12-15T10:00:00.000Z',
+    IncidentResolvedAt: '2026-12-15T10:10:00.000Z',
+    RegionNames: 'Colombo North',
+  },
+];
+
+const SAMPLE_REGISTERED_TEAMS = [
+  {
+    U_ID: 42,
+    ResponderName: 'Alpha Rescue Team',
+    Username: 'alpha_rescue',
+    AuthorityTypeID: 3,
+    AuthorityName: 'Disaster Management Centre',
+  },
+  {
+    U_ID: 43,
+    ResponderName: 'Bravo Medical Unit',
+    Username: 'bravo_med',
+    AuthorityTypeID: 3,
+    AuthorityName: 'Disaster Management Centre',
+  },
+];
+
 describe('Reporting and Analytics API (/api/reports)', () => {
   afterEach(() => {
     jest.clearAllMocks();
@@ -213,6 +251,62 @@ describe('Reporting and Analytics API (/api/reports)', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/pdf');
     expect(res.body.toString('utf8', 0, 8)).toBe('%PDF-1.4');
+  });
+
+  it('returns resource utilisation metrics and supports CSV/PDF exports', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows(SAMPLE_DISASTERS))
+      .mockResolvedValueOnce(asRows(SAMPLE_INCIDENTS))
+      .mockResolvedValueOnce(asRows(SAMPLE_ALLOCATIONS))
+      .mockResolvedValueOnce(asRows(SAMPLE_REGISTERED_TEAMS));
+
+    const res = await request(app)
+      .get('/api/reports/resources')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+
+    expect(res.status).toBe(200);
+    expect(res.body.resources).toMatchObject({
+      totalRegisteredTeams: 2,
+      deployedTeams: 1,
+      idleTeams: 1,
+      utilisationRatePercent: 50,
+      totalAllocations: 1,
+      activeAllocations: 1,
+      totalDispatches: 1,
+      completedDispatches: 1,
+    });
+    expect(res.body.resources.byAuthority).toHaveLength(1);
+    expect(res.body.resources.teams).toHaveLength(2);
+    expect(res.body.resources.teams[0]).toMatchObject({
+      responderName: 'Alpha Rescue Team',
+      avgHandlingMinutes: 90,
+    });
+
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows(SAMPLE_DISASTERS))
+      .mockResolvedValueOnce(asRows(SAMPLE_INCIDENTS))
+      .mockResolvedValueOnce(asRows(SAMPLE_ALLOCATIONS))
+      .mockResolvedValueOnce(asRows(SAMPLE_REGISTERED_TEAMS));
+
+    const csvRes = await request(app)
+      .get('/api/reports/export/csv?reportType=resources')
+      .set('Authorization', authHeader(7, 'Administrator'));
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.text).toContain('Responder Team,Authority,Dispatches,Active,Completed');
+    expect(csvRes.text).toContain('Alpha Rescue Team');
+
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows(SAMPLE_DISASTERS))
+      .mockResolvedValueOnce(asRows(SAMPLE_INCIDENTS))
+      .mockResolvedValueOnce(asRows(SAMPLE_ALLOCATIONS))
+      .mockResolvedValueOnce(asRows(SAMPLE_REGISTERED_TEAMS));
+
+    const pdfRes = await request(app)
+      .get('/api/reports/export/pdf?reportType=resources')
+      .set('Authorization', authHeader(7, 'Administrator'))
+      .buffer(true);
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.body.toString('utf8', 0, 8)).toBe('%PDF-1.4');
   });
 
   it('returns 404 with a clear message when no records match export criteria', async () => {

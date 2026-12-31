@@ -1,4 +1,4 @@
-export type ReportType = 'summary' | 'categories' | 'response-times' | 'regions' | 'incidents';
+export type ReportType = 'summary' | 'categories' | 'response-times' | 'regions' | 'incidents' | 'resources';
 
 export const VALID_REPORT_TYPES: ReadonlyArray<ReportType> = [
   'summary',
@@ -6,6 +6,7 @@ export const VALID_REPORT_TYPES: ReadonlyArray<ReportType> = [
   'response-times',
   'regions',
   'incidents',
+  'resources',
 ];
 
 export interface ReportFilters {
@@ -113,6 +114,44 @@ export interface ResponseTimeReport {
   records: IncidentResponseRecord[];
 }
 
+export interface AuthorityResourceItem {
+  authorityTypeId: number | null;
+  authorityName: string;
+  registeredTeams: number;
+  deployedTeams: number;
+  allocationCount: number;
+  activeAllocations: number;
+  dispatchCount: number;
+  activeDispatches: number;
+  completedDispatches: number;
+  utilisationRatePercent: number;
+}
+
+export interface TeamUtilisationItem {
+  responderUserId: number;
+  responderName: string;
+  authorityName: string;
+  totalAssignments: number;
+  activeAssignments: number;
+  completedAssignments: number;
+  latestStatus: string;
+  avgHandlingMinutes: number | null;
+}
+
+export interface ResourceUtilisationReport {
+  totalRegisteredTeams: number;
+  deployedTeams: number;
+  idleTeams: number;
+  utilisationRatePercent: number;
+  totalAllocations: number;
+  activeAllocations: number;
+  totalDispatches: number;
+  activeDispatches: number;
+  completedDispatches: number;
+  byAuthority: AuthorityResourceItem[];
+  teams: TeamUtilisationItem[];
+}
+
 export interface AnalyticsDashboardResponse {
   generatedAt: string;
   filters: ReportFilters;
@@ -122,6 +161,7 @@ export interface AnalyticsDashboardResponse {
   trends: TrendPoint[];
   responseTimes: ResponseTimeReport;
   regions: RegionReportItem[];
+  resources: ResourceUtilisationReport;
   disasters: DisasterHistoryRecord[];
   filterOptions: {
     categories: string[];

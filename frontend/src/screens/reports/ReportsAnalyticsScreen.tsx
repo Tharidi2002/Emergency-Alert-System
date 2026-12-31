@@ -37,7 +37,7 @@ export interface ReportsAnalyticsScreenProps {
   actor: ActorSession;
 }
 
-type ReportTab = 'overview' | 'response' | 'regions' | 'records';
+type ReportTab = 'overview' | 'response' | 'resources' | 'regions' | 'records';
 type PeriodPreset = 'all' | '7d' | '30d' | '90d' | 'custom';
 
 const PERIOD_OPTIONS = [
@@ -54,6 +54,7 @@ const EXPORT_SCOPES = [
   { value: 'response-times', label: 'Response Times' },
   { value: 'regions', label: 'Affected Regions' },
   { value: 'incidents', label: 'Incident Records' },
+  { value: 'resources', label: 'Resource Utilisation' },
 ];
 
 function daysAgoIso(days: number): string {
@@ -414,6 +415,7 @@ export function ReportsAnalyticsScreen({
             [
               { id: 'overview', label: 'Trends & Breakdown' },
               { id: 'response', label: 'Response Times' },
+              { id: 'resources', label: 'Resource Utilisation' },
               { id: 'regions', label: 'Affected Regions' },
               { id: 'records', label: 'Historical Records' },
             ] as const
@@ -451,7 +453,8 @@ export function ReportsAnalyticsScreen({
             </Text>
           </View>
         ) : !report ||
-          (report.summary.totalDisasters === 0 && report.summary.totalIncidents === 0) ? (
+          (activeTab !== 'resources' && report.summary.totalDisasters === 0 && report.summary.totalIncidents === 0) ||
+          (activeTab === 'resources' && (report.resources?.totalRegisteredTeams ?? 0) === 0 && (report.resources?.totalAllocations ?? 0) === 0) ? (
           <View className="rounded-xl border border-slate-200 bg-white p-6">
             <Text className="text-base font-bold text-cobalt">
               No matching records found for the selected criteria.
@@ -506,6 +509,134 @@ export function ReportsAnalyticsScreen({
                       </Text>
                     </View>
                   ))}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Resource Utilisation Tab */}
+            {activeTab === 'resources' ? (
+              <View className="gap-4">
+                <View className="flex-row flex-wrap gap-3">
+                  <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
+                    <Text className="text-xs font-semibold uppercase text-slate-500">
+                      Team Utilisation
+                    </Text>
+                    <Text className="mt-1 text-2xl font-extrabold text-cobalt">
+                      {report.resources.utilisationRatePercent}%
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-slate-500">
+                      {report.resources.deployedTeams} deployed / {report.resources.totalRegisteredTeams} registered
+                    </Text>
+                  </View>
+                  <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
+                    <Text className="text-xs font-semibold uppercase text-slate-500">
+                      Authority Allocations
+                    </Text>
+                    <Text className="mt-1 text-2xl font-extrabold text-cobalt">
+                      {report.resources.totalAllocations}
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-slate-500">
+                      {report.resources.activeAllocations} active
+                    </Text>
+                  </View>
+                  <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
+                    <Text className="text-xs font-semibold uppercase text-slate-500">
+                      Team Dispatches
+                    </Text>
+                    <Text className="mt-1 text-2xl font-extrabold text-cobalt">
+                      {report.resources.totalDispatches}
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-slate-500">
+                      {report.resources.activeDispatches} active | {report.resources.completedDispatches} completed
+                    </Text>
+                  </View>
+                  <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
+                    <Text className="text-xs font-semibold uppercase text-slate-500">
+                      Standby Capacity
+                    </Text>
+                    <Text className="mt-1 text-2xl font-extrabold text-cobalt">
+                      {report.resources.idleTeams}
+                    </Text>
+                    <Text className="mt-0.5 text-xs text-slate-500">
+                      Available response teams
+                    </Text>
+                  </View>
+                </View>
+
+                <View className="gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                  <Text className="text-sm font-extrabold text-cobalt">
+                    Authority Resource Breakdown ({report.resources.byAuthority.length})
+                  </Text>
+                  {report.resources.byAuthority.length === 0 ? (
+                    <Text className="text-sm text-slate-500">
+                      No authority allocations or registered teams match the current filters.
+                    </Text>
+                  ) : (
+                    report.resources.byAuthority.map((auth) => (
+                      <View
+                        className="rounded-lg border border-slate-200 bg-slate-50 p-3.5"
+                        key={`${auth.authorityTypeId ?? 'none'}-${auth.authorityName}`}
+                      >
+                        <View className="flex-row flex-wrap items-center justify-between gap-2">
+                          <Text className="text-sm font-bold text-slate-800">
+                            {auth.authorityName}
+                          </Text>
+                          <Text className="text-xs font-extrabold text-cobalt">
+                            {auth.utilisationRatePercent}% utilised
+                          </Text>
+                        </View>
+                        <View className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                          <View
+                            className="h-full rounded-full bg-cobalt"
+                            style={{ width: `${Math.min(100, Math.max(0, auth.utilisationRatePercent))}%` }}
+                          />
+                        </View>
+                        <Text className="mt-2 text-xs text-slate-500">
+                          Teams: {auth.deployedTeams}/{auth.registeredTeams} deployed | Allocations:{' '}
+                          {auth.allocationCount} ({auth.activeAllocations} active) | Dispatches:{' '}
+                          {auth.dispatchCount} ({auth.completedDispatches} completed)
+                        </Text>
+                      </View>
+                    ))
+                  )}
+                </View>
+
+                <View className="gap-3 rounded-xl border border-slate-200 bg-white p-4">
+                  <Text className="text-sm font-extrabold text-cobalt">
+                    Response Team Workload ({report.resources.teams.length})
+                  </Text>
+                  {report.resources.teams.length === 0 ? (
+                    <Text className="text-sm text-slate-500">
+                      No emergency response teams recorded for this scope.
+                    </Text>
+                  ) : (
+                    report.resources.teams.map((team) => (
+                      <View
+                        className="rounded-lg border border-slate-200 bg-slate-50 p-3.5"
+                        key={team.responderUserId}
+                      >
+                        <View className="flex-row flex-wrap items-center justify-between gap-2">
+                          <View className="shrink">
+                            <Text className="text-sm font-bold text-slate-800">
+                              {team.responderName}
+                            </Text>
+                            <Text className="mt-0.5 text-xs text-slate-500">
+                              {team.authorityName}
+                            </Text>
+                          </View>
+                          <StatusBadge
+                            label={team.latestStatus}
+                            tone={getStatusBadgeTone(team.latestStatus)}
+                          />
+                        </View>
+                        <Text className="mt-2 text-xs text-slate-600">
+                          Dispatches: {team.totalAssignments} | Active: {team.activeAssignments} |{' '}
+                          Completed: {team.completedAssignments} | Avg Handling:{' '}
+                          {formatMinutes(team.avgHandlingMinutes)}
+                        </Text>
+                      </View>
+                    ))
+                  )}
                 </View>
               </View>
             ) : null}
