@@ -27,7 +27,7 @@ export function TrendColumnChart({
     1,
     ...trends.map((item) => Math.max(item.disasterCount, item.incidentCount)),
   );
-  const midVal = Math.ceil(maxVal / 2);
+  const midVal = maxVal / 2;
   const maxBarHeight = 140;
 
   return (
@@ -57,7 +57,9 @@ export function TrendColumnChart({
         {/* Y-axis scale */}
         <View className="justify-between pb-6 pr-2" style={{ height: maxBarHeight + 28 }}>
           <Text className="text-right text-[11px] font-semibold text-slate-400">{maxVal}</Text>
-          <Text className="text-right text-[11px] font-semibold text-slate-400">{midVal}</Text>
+          {Number.isInteger(midVal) && (
+            <Text className="text-right text-[11px] font-semibold text-slate-400">{midVal}</Text>
+          )}
           <Text className="text-right text-[11px] font-semibold text-slate-400">0</Text>
         </View>
 

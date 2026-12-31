@@ -554,4 +554,27 @@ describe('Module 04 Dedicated Role Screens', () => {
     expect(actions()[0]).toBeDisabled();
     expect(teamActions()[0]).toBeEnabled();
   });
+
+  it('counts unique team IDs across allocations while keeping every assignment visible', async () => {
+    const addedAt = '2026-12-22T04:40:00.000Z';
+    mockGetAuthorityAllocations.mockResolvedValue({
+      count: 3,
+      items: [42, 42, 43].map((allocatedToUserId, index) => ({
+        allocationId: index + 1, incidentId: index + 8, incidentName: 'Flood ' + index,
+        disasterType: 'Flood', severityLevel: 'High', severityColor: null,
+        incidentStatus: 'Resolved', authorityUserId: 19, authorityOfficerName: 'Officer',
+        allocationStatus: 'Released' as const, addedAt,
+        teams: [{
+          teamAllocationId: index + 1, allocatedToUserId, responderName: 'Rescue',
+          currentTeamStatusId: 8, currentTeamStatus: 'Resolved', addedAt,
+        }],
+      })),
+    });
+    render(<OfficerDispatchMonitorScreen actor={OFFICER_ACTOR} />);
+    expect(await screen.findByText('Flood 2')).toBeTruthy();
+    expect(screen.getAllByText('Rescue')).toHaveLength(3);
+    expect(screen.getByText('Unique Response Teams')).toBeTruthy();
+    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText('3')).toBeTruthy();
+  });
 });

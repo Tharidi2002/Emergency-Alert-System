@@ -233,6 +233,8 @@ const STATUS_PRIORITY_ORDER = [
   'standby',
 ];
 
+// Match M01 for shared records. Read raw X/Y as longitude/latitude for both SRIDs.
+// Project UTC DATETIME values as ISO text before mysql2 can apply the server's local zone.
 function formatDate(value: Date | string): string {
   return value instanceof Date ? value.toISOString() : String(value);
 }
@@ -447,15 +449,15 @@ export async function listDisasterStatuses(
        d.DI_ID,
        d.DisasterName,
        d.Description,
-       d.EventCreatedAt,
+       DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt,
        dt.TypeName,
        sl.Level_Name,
        sl.Level_No,
        sl.Color,
        d.StatusID AS DirectStatusId,
        st.StatusName AS DirectStatusName,
-       ST_X(d.Location) AS Longitude,
-       ST_Y(d.Location) AS Latitude
+       ST_X(ST_SRID(d.Location, 0)) AS Longitude,
+       ST_Y(ST_SRID(d.Location, 0)) AS Latitude
      FROM disasters d
      INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
      INNER JOIN severity_levels sl ON d.SL_ID = sl.SL_ID
@@ -475,7 +477,7 @@ export async function listDisasterStatuses(
        st.StatusName,
        sl.Level_Name,
        sl.Color,
-       i.RecordedAt
+       DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt
      FROM disaster_incidents di
      INNER JOIN incidents i ON di.IN_ID = i.IN_ID
      INNER JOIN status_types st ON i.StatusID = st.ST_ID
@@ -569,7 +571,7 @@ async function getDisasterStatusHistory(
        ds.DSH_ID,
        st.StatusName,
        st.StatusScope,
-       ds.EffectedAt,
+       DATE_FORMAT(ds.EffectedAt, '%Y-%m-%dT%H:%i:%sZ') AS EffectedAt,
        ds.ChangedBy,
        TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ChangedByName
      FROM disaster_status ds
@@ -601,15 +603,15 @@ export async function getDisasterStatusById(
        d.DI_ID,
        d.DisasterName,
        d.Description,
-       d.EventCreatedAt,
+       DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt,
        dt.TypeName,
        sl.Level_Name,
        sl.Level_No,
        sl.Color,
        d.StatusID AS DirectStatusId,
        st.StatusName AS DirectStatusName,
-       ST_X(d.Location) AS Longitude,
-       ST_Y(d.Location) AS Latitude
+       ST_X(ST_SRID(d.Location, 0)) AS Longitude,
+       ST_Y(ST_SRID(d.Location, 0)) AS Latitude
      FROM disasters d
      INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
      INNER JOIN severity_levels sl ON d.SL_ID = sl.SL_ID
@@ -632,7 +634,7 @@ export async function getDisasterStatusById(
          st.StatusName,
          sl.Level_Name,
          sl.Color,
-         i.RecordedAt,
+         DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
          i.RecordedBy
        FROM disaster_incidents di
        INNER JOIN incidents i ON di.IN_ID = i.IN_ID
@@ -699,15 +701,15 @@ export async function updateDisasterStatus(
          d.DI_ID,
          d.DisasterName,
          d.Description,
-         d.EventCreatedAt,
+         DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt,
          dt.TypeName,
          sl.Level_Name,
          sl.Level_No,
          sl.Color,
          d.StatusID AS DirectStatusId,
          st.StatusName AS DirectStatusName,
-         ST_X(d.Location) AS Longitude,
-         ST_Y(d.Location) AS Latitude
+         ST_X(ST_SRID(d.Location, 0)) AS Longitude,
+         ST_Y(ST_SRID(d.Location, 0)) AS Latitude
        FROM disasters d
        INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
        INNER JOIN severity_levels sl ON d.SL_ID = sl.SL_ID
@@ -810,7 +812,7 @@ export async function listIncidents(
        i.IN_ID,
        i.Name,
        i.Description,
-       i.RecordedAt,
+       DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
        dt.TypeName,
        sl.Level_Name,
        sl.Level_No,
@@ -819,8 +821,8 @@ export async function listIncidents(
        st.StatusName AS CurrentStatusName,
        di.DI_ID,
        d.DisasterName,
-       ST_X(i.Location) AS Longitude,
-       ST_Y(i.Location) AS Latitude
+       ST_X(ST_SRID(i.Location, 0)) AS Longitude,
+       ST_Y(ST_SRID(i.Location, 0)) AS Latitude
      FROM incidents i
      INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
      INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
@@ -899,7 +901,7 @@ async function getIncidentStatusHistory(
        ist.ISH_ID,
        st.StatusName,
        st.StatusScope,
-       ist.EffectedAt,
+       DATE_FORMAT(ist.EffectedAt, '%Y-%m-%dT%H:%i:%sZ') AS EffectedAt,
        ist.ChangedBy,
        TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ChangedByName
      FROM incident_status ist
@@ -939,7 +941,7 @@ async function getIncidentTeamStatusHistory(
        st.StatusName,
        tsh.ChangedBy,
        TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ChangedByName,
-       tsh.ChangedAt,
+       DATE_FORMAT(tsh.ChangedAt, '%Y-%m-%dT%H:%i:%sZ') AS ChangedAt,
        tsh.Notes
      FROM team_allocation_status_history tsh
      INNER JOIN team_allocation ta ON tsh.TA_ID = ta.TA_ID
@@ -1002,8 +1004,8 @@ export async function getIncidentProgressById(
        i.Name,
        i.Description,
        i.RecordedBy,
-       i.RecordedAt,
-       i.ViewedAt,
+       DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
+       DATE_FORMAT(i.ViewedAt, '%Y-%m-%dT%H:%i:%sZ') AS ViewedAt,
        dt.TypeName,
        sl.Level_Name,
        sl.Level_No,
@@ -1012,8 +1014,8 @@ export async function getIncidentProgressById(
        st.StatusName AS CurrentStatusName,
        di.DI_ID,
        d.DisasterName,
-       ST_X(i.Location) AS Longitude,
-       ST_Y(i.Location) AS Latitude
+       ST_X(ST_SRID(i.Location, 0)) AS Longitude,
+       ST_Y(ST_SRID(i.Location, 0)) AS Latitude
      FROM incidents i
      INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
      INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
@@ -1054,7 +1056,7 @@ export async function getIncidentProgressById(
          TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ResponderName,
          ta.CurrentStatusID,
          st.StatusName AS CurrentStatusName,
-         ta.AddedAt
+         DATE_FORMAT(ta.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS AddedAt
        FROM incident_allocation ia
        INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID
        INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
@@ -1115,7 +1117,7 @@ export async function updateIncidentOperationalStatus(
          i.IN_ID,
          i.Name,
          i.Description,
-         i.RecordedAt,
+         DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
          dt.TypeName,
          sl.Level_Name,
          sl.Level_No,
@@ -1125,8 +1127,8 @@ export async function updateIncidentOperationalStatus(
          di.DI_ID,
          d.DisasterName,
          dst.StatusName AS ParentDisasterStatusName,
-         ST_X(i.Location) AS Longitude,
-         ST_Y(i.Location) AS Latitude
+         ST_X(ST_SRID(i.Location, 0)) AS Longitude,
+         ST_Y(ST_SRID(i.Location, 0)) AS Latitude
        FROM incidents i
        INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID
        INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
@@ -1320,7 +1322,7 @@ export async function listResponderAssignments(
        i.IN_ID,
        i.Name AS IncidentName,
        i.Description,
-       i.RecordedAt,
+       DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
        dt.TypeName,
        sl.Level_Name,
        sl.Level_No,
@@ -1330,9 +1332,9 @@ export async function listResponderAssignments(
        tst.StatusName AS CurrentTeamStatus,
        i.StatusID AS IncidentStatusId,
        ist.StatusName AS IncidentStatus,
-       ST_X(i.Location) AS Longitude,
-       ST_Y(i.Location) AS Latitude,
-       ta.AddedAt
+       ST_X(ST_SRID(i.Location, 0)) AS Longitude,
+       ST_Y(ST_SRID(i.Location, 0)) AS Latitude,
+       DATE_FORMAT(ta.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS AddedAt
      FROM team_allocation ta
      INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
      INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
@@ -1397,13 +1399,13 @@ export async function listAuthorityAllocations(
        ia.U_ID AS AuthorityUserId,
        TRIM(CONCAT_WS(' ', officer_ui.F_Name, officer_ui.M_Name, officer_ui.L_Name)) AS AuthorityOfficerName,
        ia.AllocationStatus,
-       ia.AddedAt AS AllocationAddedAt,
+       DATE_FORMAT(ia.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS AllocationAddedAt,
        ta.TA_ID,
        ta.AllocatedTo,
        TRIM(CONCAT_WS(' ', team_ui.F_Name, team_ui.M_Name, team_ui.L_Name)) AS ResponderName,
        ta.CurrentStatusID AS CurrentTeamStatusId,
        tst.StatusName AS CurrentTeamStatus,
-       ta.AddedAt AS TeamAddedAt
+       DATE_FORMAT(ta.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS TeamAddedAt
      FROM incident_allocation ia
      INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
      INNER JOIN disaster_types dt ON i.DT_ID = dt.DT_ID

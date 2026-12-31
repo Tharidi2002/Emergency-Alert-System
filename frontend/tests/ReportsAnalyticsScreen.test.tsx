@@ -6,7 +6,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import { SeverityDistributionChart } from '../src/components/reports/AnalyticsCharts';
+import { SeverityDistributionChart, TrendColumnChart } from '../src/components/reports/AnalyticsCharts';
 import { ReportsAnalyticsScreen } from '../src/screens/reports';
 import { downloadReportExport, getAnalyticsDashboard } from '../src/services/reportsApi';
 import { saveBlobFile } from '../src/utils/fileDownload';
@@ -290,5 +290,18 @@ describe('ReportsAnalyticsScreen', () => {
       expect(screen.getByTestId(`severity-segment-${index + 1}`)).toHaveStyle({ backgroundColor });
       expect(screen.getByTestId(`severity-key-${index + 1}`)).toHaveStyle({ backgroundColor });
     });
+  });
+
+  it('avoids duplicate ticks for single incidents and keeps exact integer midpoints', () => {
+    const renderTrend = (count: number) => (
+      <TrendColumnChart trends={[{ period: '2026-11', disasterCount: count, incidentCount: 0 }]} />
+    );
+    const chart = render(renderTrend(1));
+    // One maximum tick and one value on the bar.
+    expect(screen.getAllByText('1')).toHaveLength(2);
+    chart.rerender(renderTrend(3));
+    expect(screen.queryByText('2')).toBeNull();
+    chart.rerender(renderTrend(12));
+    expect(screen.getByText('6')).toBeTruthy();
   });
 });

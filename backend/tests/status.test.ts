@@ -993,4 +993,34 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
     expect(mockExecuteReadQuery).toHaveBeenCalledTimes(1);
     expect(mockExecuteReadQuery.mock.calls[0][1]).toEqual([101, 8]);
   });
+
+  it('reads M01 points as longitude/latitude and preserves the UTC report time', async () => {
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([{
+      IN_ID: 14, Name: 'Cyclone', StatusID: 1, CurrentStatusName: 'Incident Recorded',
+      RecordedAt: '2026-12-30T19:28:37Z', Latitude: 6.06874, Longitude: 80.183746,
+      DI_ID: null, DisasterName: null, Level_No: 3,
+    }]));
+    const res = await request(app).get('/api/status/incidents')
+      .set('Authorization', authHeader(7, 'Administrator'));
+    expect(res.status).toBe(200);
+    expect(res.body.items[0]).toMatchObject({
+      location: { latitude: 6.06874, longitude: 80.183746 },
+      recordedAt: '2026-12-30T19:28:37Z',
+    });
+    const [sql] = mockExecuteReadQuery.mock.calls[0];
+    expect(sql).toContain('ST_X(ST_SRID(i.Location, 0)) AS Longitude');
+    expect(sql).toContain('ST_Y(ST_SRID(i.Location, 0)) AS Latitude');
+    expect(sql).toContain("DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt");
+  });
+
+  it('uses the same coordinate and UTC convention on disaster overview rows', async () => {
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/disasters')
+      .set('Authorization', authHeader(7, 'Administrator'));
+    expect(res.status).toBe(200);
+    const [sql] = mockExecuteReadQuery.mock.calls[0];
+    expect(sql).toContain('ST_X(ST_SRID(d.Location, 0)) AS Longitude');
+    expect(sql).toContain('ST_Y(ST_SRID(d.Location, 0)) AS Latitude');
+    expect(sql).toContain("DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt");
+  });
 });

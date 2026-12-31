@@ -529,4 +529,29 @@ describe('Reporting and Analytics API (/api/reports)', () => {
     expect(roster).toContain('LOWER(live_inc.StatusName) NOT IN');
     expect(params).toEqual([3]);
   });
+
+  it('uses M01 coordinates and explicit UTC timestamps without clipping long test dispatches', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([SAMPLE_DISASTERS[0]]))
+      .mockResolvedValueOnce(asRows([{
+        ...SAMPLE_INCIDENTS[0], RecordedAt: '2026-12-19T14:00:00Z',
+        FirstDispatchedAt: '2026-12-28T09:56:05Z', ResolvedAt: '2026-12-28T10:02:05Z',
+        ViewedAt: null, VerifiedAt: null, FirstAllocatedAt: null,
+      }]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/reports/dashboard')
+      .set('Authorization', authHeader(7, 'Administrator'));
+    expect(res.status).toBe(200);
+    expect(res.body.summary.avgDispatchMinutes).toBe(12716.1);
+    expect(res.body.regions[0].coordinates).toEqual({ latitude: 6.9271, longitude: 79.8612 });
+    const [[disasters], [incidents]] = mockExecuteReadQuery.mock.calls;
+    for (const [sql, alias] of [[disasters, 'd'], [incidents, 'i']]) {
+      expect(sql).toContain(`ST_X(ST_SRID(${alias}.Location, 0)) AS Longitude`);
+      expect(sql).toContain(`ST_Y(ST_SRID(${alias}.Location, 0)) AS Latitude`);
+    }
+    expect(incidents).toContain("DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ')");
+    expect(incidents).toContain("DATE_FORMAT(MIN(dispatch_event.ChangedAt), '%Y-%m-%dT%H:%i:%sZ')");
+    expect(disasters).toContain("DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ')");
+  });
 });

@@ -310,7 +310,9 @@ export function OfficerDispatchMonitorScreen({
     [statusTypes],
   );
 
-  const deployedTeams = allocations.reduce((sum, item) => sum + item.teams.length, 0);
+  const distinctTeamCount = new Set(
+    allocations.flatMap((item) => item.teams.map((team) => team.allocatedToUserId)),
+  ).size;
   const activeCount = allocations.filter(
     (item) => item.allocationStatus === 'Active' || item.allocationStatus === 'Assigned',
   ).length;
@@ -431,8 +433,8 @@ export function OfficerDispatchMonitorScreen({
               <Text className="mt-0.5 text-xs font-semibold text-slate-500">Active / Assigned</Text>
             </View>
             <View className="min-w-[150px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3">
-              <Text className="text-2xl font-extrabold text-cobalt">{deployedTeams}</Text>
-              <Text className="mt-0.5 text-xs font-semibold text-slate-500">Response Teams</Text>
+              <Text className="text-2xl font-extrabold text-cobalt">{distinctTeamCount}</Text>
+              <Text className="mt-0.5 text-xs font-semibold text-slate-500">Unique Response Teams</Text>
             </View>
           </View>
         </View>

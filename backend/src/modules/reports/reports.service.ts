@@ -59,6 +59,8 @@ interface IncidentReportRow extends mysql.RowDataPacket {
 
 const CLOSED_STATUSES = new Set(['resolved', 'closed', 'completed']);
 
+// Match M01 for shared records. Read raw X/Y as longitude/latitude for both SRIDs.
+// Project UTC DATETIME values as ISO text before mysql2 can apply the server's local zone.
 function toIsoString(value: Date | string | null): string | null {
   if (value === null || value === undefined) {
     return null;
@@ -210,14 +212,14 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
       `SELECT
          d.DI_ID,
          d.DisasterName,
-         d.EventCreatedAt,
+         DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt,
          dt.TypeName,
          sl.Level_Name,
          sl.Level_No,
          sl.Color,
          COALESCE(st.StatusName, 'Unassigned') AS StatusName,
-         ST_X(d.Location) AS Longitude,
-         ST_Y(d.Location) AS Latitude,
+         ST_X(ST_SRID(d.Location, 0)) AS Longitude,
+         ST_Y(ST_SRID(d.Location, 0)) AS Latitude,
          (
            SELECT GROUP_CONCAT(DISTINCT da.AreaName ORDER BY da.AreaName SEPARATOR ', ')
            FROM disaster_areas da
@@ -248,17 +250,17 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
       `SELECT
          i.IN_ID,
          i.Name,
-         i.RecordedAt,
-         i.ViewedAt,
+         DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
+         DATE_FORMAT(i.ViewedAt, '%Y-%m-%dT%H:%i:%sZ') AS ViewedAt,
          (
-           SELECT MIN(ish_v.EffectedAt)
+           SELECT DATE_FORMAT(MIN(ish_v.EffectedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM incident_status ish_v
            INNER JOIN status_types st_v ON ish_v.ST_ID = st_v.ST_ID
            WHERE ish_v.IN_ID = i.IN_ID
              AND st_v.StatusScope = 'Administrator'
              AND LOWER(st_v.StatusName) = 'verified'
          ) AS VerifiedAt,
-         di.AttachedAt AS AttachedAt,
+         DATE_FORMAT(di.AttachedAt, '%Y-%m-%dT%H:%i:%sZ') AS AttachedAt,
          dt.TypeName,
          sl.Level_Name,
          sl.Level_No,
@@ -266,15 +268,15 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
          st.StatusName,
          di.DI_ID,
          d.DisasterName,
-         ST_X(i.Location) AS Longitude,
-         ST_Y(i.Location) AS Latitude,
+         ST_X(ST_SRID(i.Location, 0)) AS Longitude,
+         ST_Y(ST_SRID(i.Location, 0)) AS Latitude,
          (
-           SELECT MIN(ia.AddedAt)
+           SELECT DATE_FORMAT(MIN(ia.AddedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM incident_allocation ia${incidentAllocAuthorityJoin}
            WHERE ia.IN_ID = i.IN_ID${incidentAllocAuthorityClause}
          ) AS FirstAllocatedAt,
          (
-           SELECT MIN(dispatch_event.ChangedAt)
+           SELECT DATE_FORMAT(MIN(dispatch_event.ChangedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM incident_allocation ia
            INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID${incidentAllocAuthorityJoin}
            INNER JOIN team_allocation_status_history dispatch_event ON dispatch_event.TA_ID = ta.TA_ID
@@ -284,7 +286,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
              AND LOWER(dispatch_type.StatusName) = 'dispatched'
          ) AS FirstDispatchedAt,
          (
-           SELECT MIN(ish.EffectedAt)
+           SELECT DATE_FORMAT(MIN(ish.EffectedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM incident_status ish
            INNER JOIN status_types st2 ON ish.ST_ID = st2.ST_ID
            WHERE ish.IN_ID = i.IN_ID
@@ -721,25 +723,25 @@ async function fetchResourceRawData(
          ia.AL_ID,
          ia.IN_ID,
          ia.AllocationStatus,
-         ia.AddedAt AS AllocationAddedAt,
+         DATE_FORMAT(ia.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS AllocationAddedAt,
          officer_ui.AuthorityTypeID,
          COALESCE(at.AuthorityName, 'Unassigned Authority') AS AuthorityName,
          ta.TA_ID,
          ta.AllocatedTo,
          TRIM(CONCAT_WS(' ', team_ui.F_Name, team_ui.M_Name, team_ui.L_Name)) AS ResponderName,
          team_u.Username AS ResponderUsername,
-         ta.AddedAt AS TeamAddedAt,
+         DATE_FORMAT(ta.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS TeamAddedAt,
          tst.StatusName AS TeamStatusName,
          inc_st.StatusName AS IncidentStatusName,
          (
-           SELECT MIN(tsh.ChangedAt)
+           SELECT DATE_FORMAT(MIN(tsh.ChangedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM team_allocation_status_history tsh
            INNER JOIN status_types st_done ON tsh.ST_ID = st_done.ST_ID
            WHERE tsh.TA_ID = ta.TA_ID
              AND LOWER(st_done.StatusName) IN ('resolved', 'closed', 'completed')
          ) AS TeamCompletedAt,
          (
-           SELECT MIN(ish.EffectedAt)
+           SELECT DATE_FORMAT(MIN(ish.EffectedAt), '%Y-%m-%dT%H:%i:%sZ')
            FROM incident_status ish
            INNER JOIN status_types st_inc_done ON ish.ST_ID = st_inc_done.ST_ID
            WHERE ish.IN_ID = i.IN_ID
