@@ -275,8 +275,10 @@ describe('Reporting and Analytics API (/api/reports)', () => {
       deployedTeams: 1,
       idleTeams: 1,
       utilisationRatePercent: 50,
+      currentlyDeployedTeams: 0,
+      availableTeams: 2,
       totalAllocations: 1,
-      activeAllocations: 1,
+      activeAllocations: 0,
       totalDispatches: 1,
       completedDispatches: 1,
     });
@@ -318,6 +320,139 @@ describe('Reporting and Analytics API (/api/reports)', () => {
     expect(mockRecordAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({ actionCode: 'reports.export.pdf', targetId: 'resources' }),
     );
+  });
+
+  it('distinguishes active, completed, and released dispatches, prefers VerifiedAt/AttachedAt, and enforces exact region filtering', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            DI_ID: 20,
+            DisasterName: 'Multi-Area Flood',
+            EventCreatedAt: '2026-12-20T08:00:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusName: 'Active',
+            Longitude: 79.86,
+            Latitude: 6.92,
+            RegionNames: 'Colombo North, Gampaha',
+            LinkedIncidentCount: 1,
+            LinkedIncidentStatuses: 'In Progress',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            IN_ID: 201,
+            Name: 'Road Blocked',
+            RecordedAt: '2026-12-20T08:00:00.000Z',
+            ViewedAt: '2026-12-20T08:02:00.000Z',
+            VerifiedAt: null,
+            AttachedAt: '2026-12-20T08:15:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusName: 'In Progress',
+            DI_ID: 20,
+            DisasterName: 'Multi-Area Flood',
+            Longitude: 79.86,
+            Latitude: 6.92,
+            FirstAllocatedAt: '2026-12-20T08:20:00.000Z',
+            FirstDispatchedAt: '2026-12-20T08:25:00.000Z',
+            ResolvedAt: null,
+            RegionNames: 'Colombo North, Gampaha',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            AL_ID: 601,
+            IN_ID: 201,
+            AllocationStatus: 'Active',
+            AllocationAddedAt: '2026-12-20T08:20:00.000Z',
+            AuthorityTypeID: 3,
+            AuthorityName: 'Disaster Management Centre',
+            TA_ID: 801,
+            AllocatedTo: 42,
+            ResponderName: 'Alpha Rescue Team',
+            ResponderUsername: 'alpha',
+            TeamAddedAt: '2026-12-20T08:25:00.000Z',
+            TeamStatusName: 'On Scene',
+            IncidentStatusName: 'In Progress',
+            TeamCompletedAt: null,
+            IncidentResolvedAt: null,
+            RegionNames: 'Colombo North, Gampaha',
+          },
+          {
+            AL_ID: 602,
+            IN_ID: 201,
+            AllocationStatus: 'Released',
+            AllocationAddedAt: '2026-12-20T08:20:00.000Z',
+            AuthorityTypeID: 3,
+            AuthorityName: 'Disaster Management Centre',
+            TA_ID: 802,
+            AllocatedTo: 43,
+            ResponderName: 'Bravo Medical Unit',
+            ResponderUsername: 'bravo',
+            TeamAddedAt: '2026-12-20T08:26:00.000Z',
+            TeamStatusName: 'Dispatched',
+            IncidentStatusName: 'In Progress',
+            TeamCompletedAt: null,
+            IncidentResolvedAt: null,
+            RegionNames: 'Colombo North, Gampaha',
+          },
+          {
+            AL_ID: 603,
+            IN_ID: 201,
+            AllocationStatus: 'Active',
+            AllocationAddedAt: '2026-12-20T08:20:00.000Z',
+            AuthorityTypeID: 3,
+            AuthorityName: 'Disaster Management Centre',
+            TA_ID: 803,
+            AllocatedTo: 44,
+            ResponderName: 'Charlie Boat Crew',
+            ResponderUsername: 'charlie',
+            TeamAddedAt: '2026-12-20T08:27:00.000Z',
+            TeamStatusName: 'Resolved',
+            IncidentStatusName: 'In Progress',
+            TeamCompletedAt: '2026-12-20T09:27:00.000Z',
+            IncidentResolvedAt: null,
+            RegionNames: 'Colombo North, Gampaha',
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          { U_ID: 42, ResponderName: 'Alpha Rescue Team', Username: 'alpha', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
+          { U_ID: 43, ResponderName: 'Bravo Medical Unit', Username: 'bravo', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
+          { U_ID: 44, ResponderName: 'Charlie Boat Crew', Username: 'charlie', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
+        ]),
+      );
+
+    const res = await request(app)
+      .get('/api/reports/dashboard?region=Colombo%20North')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+
+    expect(res.status).toBe(200);
+    // Uses AttachedAt (15 min) instead of ViewedAt (2 min)
+    expect(res.body.responseTimes.avgVerificationMinutes).toBe(15);
+    // Exact region filter excludes sibling region Gampaha
+    expect(res.body.regions.map((r: { regionName: string }) => r.regionName)).toEqual(['Colombo North']);
+    // Only Alpha is currently active; Charlie is completed; Bravo is released
+    expect(res.body.resources).toMatchObject({
+      totalRegisteredTeams: 3,
+      deployedTeams: 2,
+      currentlyDeployedTeams: 1,
+      availableTeams: 2,
+      activeDispatches: 1,
+      completedDispatches: 1,
+      releasedDispatches: 1,
+    });
   });
 
   it('returns 404 with a clear message when no records match export criteria', async () => {

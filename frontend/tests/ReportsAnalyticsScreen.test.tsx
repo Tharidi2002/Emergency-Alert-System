@@ -8,6 +8,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ReportsAnalyticsScreen } from '../src/screens/reports';
 import { downloadReportExport, getAnalyticsDashboard } from '../src/services/reportsApi';
+import { saveBlobFile } from '../src/utils/fileDownload';
+
+jest.mock('../src/utils/fileDownload', () => ({
+  saveBlobFile: jest.fn(() => true),
+}));
+
+const mockSaveBlobFile = jest.mocked(saveBlobFile);
 import type { ActorSession } from '../src/types/status';
 
 jest.mock('../src/services/reportsApi', () => ({
@@ -114,25 +121,33 @@ const SAMPLE_RESPONSE = {
   resources: {
     totalRegisteredTeams: 2,
     deployedTeams: 1,
+    currentlyDeployedTeams: 0,
+    availableTeams: 2,
     idleTeams: 1,
     utilisationRatePercent: 50,
+    activeUtilisationRatePercent: 0,
     totalAllocations: 1,
-    activeAllocations: 1,
+    activeAllocations: 0,
     totalDispatches: 1,
     activeDispatches: 0,
     completedDispatches: 1,
+    releasedDispatches: 0,
     byAuthority: [
       {
         authorityTypeId: 3,
         authorityName: 'Disaster Management Centre',
         registeredTeams: 2,
         deployedTeams: 1,
+        currentlyDeployedTeams: 0,
+        availableTeams: 2,
         allocationCount: 1,
-        activeAllocations: 1,
+        activeAllocations: 0,
         dispatchCount: 1,
         activeDispatches: 0,
         completedDispatches: 1,
+        releasedDispatches: 0,
         utilisationRatePercent: 50,
+        activeUtilisationRatePercent: 0,
       },
     ],
     teams: [
@@ -143,6 +158,7 @@ const SAMPLE_RESPONSE = {
         totalAssignments: 1,
         activeAssignments: 0,
         completedAssignments: 1,
+        releasedAssignments: 0,
         latestStatus: 'Resolved',
         avgHandlingMinutes: 90,
       },
@@ -238,5 +254,24 @@ describe('ReportsAnalyticsScreen', () => {
     expect(await screen.findByText('50%')).toBeTruthy();
     expect(screen.getByText('Alpha Rescue Team')).toBeTruthy();
     expect(screen.getByText('50% utilised')).toBeTruthy();
+  });
+
+  it('shows an accurate notice instead of a false download success when direct browser download is unavailable', async () => {
+    mockGetAnalyticsDashboard.mockResolvedValue(SAMPLE_RESPONSE);
+    mockDownloadReportExport.mockResolvedValue({
+      blob: new Blob(['csv']),
+      filename: 'dmeas-summary-report-2026-12-23.csv',
+    });
+    mockSaveBlobFile.mockReturnValueOnce(false);
+
+    render(<ReportsAnalyticsScreen actor={OFFICER_ACTOR} />);
+    expect(await screen.findByText('Export CSV')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Export CSV'));
+    expect(
+      await screen.findByText(
+        'Report generated (dmeas-summary-report-2026-12-23.csv), but direct CSV file download is only supported in the web browser.',
+      ),
+    ).toBeTruthy();
   });
 });

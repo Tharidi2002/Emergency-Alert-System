@@ -88,6 +88,7 @@ export function buildReportTable(
           'Dispatches',
           'Active',
           'Completed',
+          'Released',
           'Latest Status',
           'Avg Handle (min)',
         ],
@@ -97,6 +98,7 @@ export function buildReportTable(
           String(item.totalAssignments),
           String(item.activeAssignments),
           String(item.completedAssignments),
+          String(item.releasedAssignments),
           item.latestStatus,
           formatNumber(item.avgHandlingMinutes),
         ]),
@@ -289,10 +291,10 @@ export function buildPdfBuffer(
     drawRect(marginX, y - 34, contentWidth, 34, [0.95, 0.97, 0.99]);
     const summaryText =
       reportType === 'resources'
-        ? `Teams: ${data.resources.deployedTeams}/${data.resources.totalRegisteredTeams} (${data.resources.utilisationRatePercent}%)   |   ` +
-          `Allocations: ${data.resources.totalAllocations}   |   ` +
-          `Dispatches: ${data.resources.totalDispatches}   |   ` +
-          `Completed: ${data.resources.completedDispatches}`
+        ? `Active Now: ${data.resources.currentlyDeployedTeams}/${data.resources.totalRegisteredTeams}   |   ` +
+          `Period Deployed: ${data.resources.deployedTeams} (${data.resources.utilisationRatePercent}%)   |   ` +
+          `Completed: ${data.resources.completedDispatches}   |   ` +
+          `Released: ${data.resources.releasedDispatches}`
         : `Disasters: ${data.summary.totalDisasters}   |   ` +
           `Incidents: ${data.summary.totalIncidents}   |   ` +
           `Resolved: ${data.summary.resolvedIncidents}   |   ` +

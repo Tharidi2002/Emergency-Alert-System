@@ -119,12 +119,16 @@ export interface AuthorityResourceItem {
   authorityName: string;
   registeredTeams: number;
   deployedTeams: number;
+  currentlyDeployedTeams: number;
+  availableTeams: number;
   allocationCount: number;
   activeAllocations: number;
   dispatchCount: number;
   activeDispatches: number;
   completedDispatches: number;
+  releasedDispatches: number;
   utilisationRatePercent: number;
+  activeUtilisationRatePercent: number;
 }
 
 export interface TeamUtilisationItem {
@@ -134,6 +138,7 @@ export interface TeamUtilisationItem {
   totalAssignments: number;
   activeAssignments: number;
   completedAssignments: number;
+  releasedAssignments: number;
   latestStatus: string;
   avgHandlingMinutes: number | null;
 }
@@ -141,13 +146,17 @@ export interface TeamUtilisationItem {
 export interface ResourceUtilisationReport {
   totalRegisteredTeams: number;
   deployedTeams: number;
+  currentlyDeployedTeams: number;
+  availableTeams: number;
   idleTeams: number;
   utilisationRatePercent: number;
+  activeUtilisationRatePercent: number;
   totalAllocations: number;
   activeAllocations: number;
   totalDispatches: number;
   activeDispatches: number;
   completedDispatches: number;
+  releasedDispatches: number;
   byAuthority: AuthorityResourceItem[];
   teams: TeamUtilisationItem[];
 }

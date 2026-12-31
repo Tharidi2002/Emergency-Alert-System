@@ -40,6 +40,8 @@ interface IncidentReportRow extends mysql.RowDataPacket {
   Name: string;
   RecordedAt: Date | string;
   ViewedAt: Date | string | null;
+  VerifiedAt?: Date | string | null;
+  AttachedAt?: Date | string | null;
   TypeName: string;
   Level_Name: string;
   Level_No: number;
@@ -139,7 +141,7 @@ function matchesRegion(regionNames: string | null, filterRegion?: string): boole
     return true;
   }
   const target = filterRegion.trim().toLowerCase();
-  return parseRegions(regionNames).some((name) => name.toLowerCase().includes(target));
+  return parseRegions(regionNames).some((name) => name.toLowerCase() === target);
 }
 
 async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promise<{
@@ -149,10 +151,12 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
   const disasterFilter = buildWhereParts('d.EventCreatedAt', filters);
   const incidentFilter = buildWhereParts('i.RecordedAt', filters);
 
+  let officerAuthorityTypeId: number | undefined;
   if (actor?.role === 'Government_Officer') {
     if (actor.authorityTypeId === undefined) {
       throw new HttpError(403, 'Government officer account has no verified authority membership.');
     }
+    officerAuthorityTypeId = actor.authorityTypeId;
     disasterFilter.clauses.push(`EXISTS (
       SELECT 1
       FROM disaster_incidents di_scope
@@ -161,7 +165,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
       WHERE di_scope.DI_ID = d.DI_ID
         AND officer_scope.AuthorityTypeID = ?
     )`);
-    disasterFilter.params.push(actor.authorityTypeId);
+    disasterFilter.params.push(officerAuthorityTypeId);
 
     incidentFilter.clauses.push(`EXISTS (
       SELECT 1
@@ -170,7 +174,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
       WHERE ia_scope.IN_ID = i.IN_ID
         AND officer_scope.AuthorityTypeID = ?
     )`);
-    incidentFilter.params.push(actor.authorityTypeId);
+    incidentFilter.params.push(officerAuthorityTypeId);
   }
 
   const disasterWhere =
@@ -179,6 +183,27 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
     incidentFilter.clauses.length > 0
       ? `WHERE i.IsDeleted = 0 AND ${incidentFilter.clauses.join(' AND ')}`
       : 'WHERE i.IsDeleted = 0';
+
+  const disasterAuthorityClause =
+    officerAuthorityTypeId !== undefined
+      ? ` AND EXISTS (
+             SELECT 1
+             FROM incident_allocation ia_sub
+             INNER JOIN user_info ui_sub ON ia_sub.U_ID = ui_sub.U_ID
+             WHERE ia_sub.IN_ID = i.IN_ID AND ui_sub.AuthorityTypeID = ?
+           )`
+      : '';
+  const disasterSelectParams: SqlParam[] =
+    officerAuthorityTypeId !== undefined ? [officerAuthorityTypeId, officerAuthorityTypeId] : [];
+
+  const incidentAllocAuthorityJoin =
+    officerAuthorityTypeId !== undefined
+      ? ' INNER JOIN user_info officer_sub ON ia.U_ID = officer_sub.U_ID'
+      : '';
+  const incidentAllocAuthorityClause =
+    officerAuthorityTypeId !== undefined ? ' AND officer_sub.AuthorityTypeID = ?' : '';
+  const incidentSelectParams: SqlParam[] =
+    officerAuthorityTypeId !== undefined ? [officerAuthorityTypeId, officerAuthorityTypeId] : [];
 
   const [rawDisasters, rawIncidents] = await Promise.all([
     executeReadQuery<DisasterReportRow[]>(
@@ -202,14 +227,14 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
            SELECT COUNT(*)
            FROM disaster_incidents di
            INNER JOIN incidents i ON di.IN_ID = i.IN_ID
-           WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0
+           WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0${disasterAuthorityClause}
          ) AS LinkedIncidentCount,
          (
            SELECT GROUP_CONCAT(ist.StatusName SEPARATOR '||')
            FROM disaster_incidents di
            INNER JOIN incidents i ON di.IN_ID = i.IN_ID
            INNER JOIN status_types ist ON i.StatusID = ist.ST_ID
-           WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0
+           WHERE di.DI_ID = d.DI_ID AND i.IsDeleted = 0${disasterAuthorityClause}
          ) AS LinkedIncidentStatuses
        FROM disasters d
        INNER JOIN disaster_types dt ON d.DT_ID = dt.DT_ID
@@ -217,7 +242,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
        LEFT JOIN status_types st ON d.StatusID = st.ST_ID
        ${disasterWhere}
        ORDER BY d.EventCreatedAt DESC`,
-      disasterFilter.params,
+      [...disasterSelectParams, ...disasterFilter.params],
     ),
     executeReadQuery<IncidentReportRow[]>(
       `SELECT
@@ -225,6 +250,14 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
          i.Name,
          i.RecordedAt,
          i.ViewedAt,
+         (
+           SELECT MIN(ish_v.EffectedAt)
+           FROM incident_status ish_v
+           INNER JOIN status_types st_v ON ish_v.ST_ID = st_v.ST_ID
+           WHERE ish_v.IN_ID = i.IN_ID
+             AND LOWER(st_v.StatusName) = 'verified'
+         ) AS VerifiedAt,
+         di.AttachedAt AS AttachedAt,
          dt.TypeName,
          sl.Level_Name,
          sl.Level_No,
@@ -236,14 +269,14 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
          ST_Y(i.Location) AS Latitude,
          (
            SELECT MIN(ia.AddedAt)
-           FROM incident_allocation ia
-           WHERE ia.IN_ID = i.IN_ID
+           FROM incident_allocation ia${incidentAllocAuthorityJoin}
+           WHERE ia.IN_ID = i.IN_ID${incidentAllocAuthorityClause}
          ) AS FirstAllocatedAt,
          (
            SELECT MIN(ta.AddedAt)
            FROM incident_allocation ia
-           INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID
-           WHERE ia.IN_ID = i.IN_ID
+           INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID${incidentAllocAuthorityJoin}
+           WHERE ia.IN_ID = i.IN_ID${incidentAllocAuthorityClause}
          ) AS FirstDispatchedAt,
          (
            SELECT MIN(ish.EffectedAt)
@@ -265,7 +298,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
        LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
        ${incidentWhere}
        ORDER BY i.RecordedAt DESC`,
-      incidentFilter.params,
+      [...incidentSelectParams, ...incidentFilter.params],
     ),
   ]);
 
@@ -279,6 +312,8 @@ function buildIncidentRecords(rows: IncidentReportRow[]): IncidentResponseRecord
   return rows.map((row) => {
     const recordedAt = toIsoString(row.RecordedAt) ?? String(row.RecordedAt);
     const viewedAt = toIsoString(row.ViewedAt);
+    const verifiedAt =
+      toIsoString(row.VerifiedAt ?? null) ?? toIsoString(row.AttachedAt ?? null) ?? viewedAt;
     const allocatedAt = toIsoString(row.FirstAllocatedAt);
     const dispatchedAt = toIsoString(row.FirstDispatchedAt);
     const resolvedAt = toIsoString(row.ResolvedAt);
@@ -293,11 +328,11 @@ function buildIncidentRecords(rows: IncidentReportRow[]): IncidentResponseRecord
       disasterName: row.DisasterName,
       regionName: parseRegions(row.RegionNames).join(', '),
       recordedAt,
-      viewedAt,
+      viewedAt: verifiedAt,
       allocatedAt,
       dispatchedAt,
       resolvedAt,
-      verificationMinutes: minutesBetween(recordedAt, viewedAt),
+      verificationMinutes: minutesBetween(recordedAt, verifiedAt),
       allocationMinutes: minutesBetween(recordedAt, allocatedAt),
       dispatchMinutes: minutesBetween(recordedAt, dispatchedAt),
       resolutionMinutes: minutesBetween(recordedAt, resolvedAt),
@@ -528,7 +563,9 @@ function buildResponseTimeReport(incidents: IncidentResponseRecord[]): ResponseT
 function buildRegionReport(
   disasterRows: DisasterReportRow[],
   incidentRows: IncidentReportRow[],
+  filterRegion?: string,
 ): RegionReportItem[] {
+  const regionFilterKey = filterRegion?.trim().toLowerCase();
   const map = new Map<
     string,
     {
@@ -577,6 +614,9 @@ function buildRegionReport(
   for (const row of disasterRows) {
     const coords = toCoords(row.Longitude, row.Latitude);
     for (const region of parseRegions(row.RegionNames)) {
+      if (regionFilterKey && region.toLowerCase() !== regionFilterKey) {
+        continue;
+      }
       const entry = ensureRegion(region, Number(row.Level_No), row.Level_Name, coords);
       entry.disasterCount += 1;
     }
@@ -585,6 +625,9 @@ function buildRegionReport(
   for (const row of incidentRows) {
     const coords = toCoords(row.Longitude, row.Latitude);
     for (const region of parseRegions(row.RegionNames)) {
+      if (regionFilterKey && region.toLowerCase() !== regionFilterKey) {
+        continue;
+      }
       const entry = ensureRegion(region, Number(row.Level_No), row.Level_Name, coords);
       entry.incidentCount += 1;
     }
@@ -628,6 +671,7 @@ interface RegisteredTeamRow extends mysql.RowDataPacket {
   AuthorityName: string;
 }
 
+const RELEASED_OR_CANCELLED_STATUSES = new Set(['released', 'cancelled', 'rejected']);
 const CLOSED_ALLOCATION_STATUSES = new Set([
   'completed',
   'resolved',
@@ -747,11 +791,13 @@ function buildResourceUtilisationReport(
       authorityName: string;
       registeredTeamIds: Set<number>;
       deployedTeamIds: Set<number>;
+      currentlyDeployedTeamIds: Set<number>;
       allocationIds: Set<number>;
       activeAllocationIds: Set<number>;
       dispatchCount: number;
       activeDispatches: number;
       completedDispatches: number;
+      releasedDispatches: number;
     }
   >();
 
@@ -764,11 +810,13 @@ function buildResourceUtilisationReport(
         authorityName: authorityName || 'Unassigned Authority',
         registeredTeamIds: new Set<number>(),
         deployedTeamIds: new Set<number>(),
+        currentlyDeployedTeamIds: new Set<number>(),
         allocationIds: new Set<number>(),
         activeAllocationIds: new Set<number>(),
         dispatchCount: 0,
         activeDispatches: 0,
         completedDispatches: 0,
+        releasedDispatches: 0,
       };
       authorityMap.set(key, entry);
     }
@@ -784,6 +832,7 @@ function buildResourceUtilisationReport(
       totalAssignments: number;
       activeAssignments: number;
       completedAssignments: number;
+      releasedAssignments: number;
       latestStatus: string | null;
       handlingMinutes: Array<number | null>;
     }
@@ -806,6 +855,7 @@ function buildResourceUtilisationReport(
         totalAssignments: 0,
         activeAssignments: 0,
         completedAssignments: 0,
+        releasedAssignments: 0,
         latestStatus: null,
         handlingMinutes: [],
       });
@@ -815,10 +865,12 @@ function buildResourceUtilisationReport(
   const seenAllocations = new Map<number, boolean>();
   const seenDispatches = new Set<number>();
   const deployedTeamIds = new Set<number>();
+  const currentlyDeployedTeamIds = new Set<number>();
 
   let totalDispatches = 0;
   let activeDispatches = 0;
   let completedDispatches = 0;
+  let releasedDispatches = 0;
 
   for (const row of allocationRows) {
     const allocationId = Number(row.AL_ID);
@@ -826,9 +878,9 @@ function buildResourceUtilisationReport(
     const authorityName = row.AuthorityName || 'Unassigned Authority';
     const authEntry = ensureAuthority(authorityId, authorityName);
 
-    const allocationActive = !CLOSED_ALLOCATION_STATUSES.has(
-      (row.AllocationStatus || '').trim().toLowerCase(),
-    );
+    const allocStatusKey = (row.AllocationStatus || '').trim().toLowerCase();
+    const incidentClosed = CLOSED_STATUSES.has((row.IncidentStatusName || '').trim().toLowerCase());
+    const allocationActive = !CLOSED_ALLOCATION_STATUSES.has(allocStatusKey) && !incidentClosed;
 
     if (!seenAllocations.has(allocationId)) {
       seenAllocations.set(allocationId, allocationActive);
@@ -851,16 +903,31 @@ function buildResourceUtilisationReport(
         row.ResponderUsername ||
         `Team #${responderId}`;
       const teamStatus = row.TeamStatusName || 'Dispatched';
-      const isCompleted =
-        CLOSED_STATUSES.has(teamStatus.trim().toLowerCase()) ||
-        CLOSED_STATUSES.has((row.IncidentStatusName || '').trim().toLowerCase());
+      const teamStatusKey = teamStatus.trim().toLowerCase();
 
-      deployedTeamIds.add(responderId);
-      authEntry.deployedTeamIds.add(responderId);
+      const isReleasedOrCancelled =
+        RELEASED_OR_CANCELLED_STATUSES.has(teamStatusKey) ||
+        RELEASED_OR_CANCELLED_STATUSES.has(allocStatusKey);
+      const isCompleted =
+        !isReleasedOrCancelled && (CLOSED_STATUSES.has(teamStatusKey) || incidentClosed);
+      const isActive = !isReleasedOrCancelled && !isCompleted;
+
+      if (!isReleasedOrCancelled) {
+        deployedTeamIds.add(responderId);
+        authEntry.deployedTeamIds.add(responderId);
+      }
+      if (isActive) {
+        currentlyDeployedTeamIds.add(responderId);
+        authEntry.currentlyDeployedTeamIds.add(responderId);
+      }
+
       authEntry.dispatchCount += 1;
       totalDispatches += 1;
 
-      if (isCompleted) {
+      if (isReleasedOrCancelled) {
+        authEntry.releasedDispatches += 1;
+        releasedDispatches += 1;
+      } else if (isCompleted) {
         authEntry.completedDispatches += 1;
         completedDispatches += 1;
       } else {
@@ -877,6 +944,7 @@ function buildResourceUtilisationReport(
           totalAssignments: 0,
           activeAssignments: 0,
           completedAssignments: 0,
+          releasedAssignments: 0,
           latestStatus: null,
           handlingMinutes: [],
         };
@@ -884,18 +952,24 @@ function buildResourceUtilisationReport(
       }
 
       teamEntry.totalAssignments += 1;
-      if (isCompleted) {
+      if (isReleasedOrCancelled) {
+        teamEntry.releasedAssignments += 1;
+      } else if (isCompleted) {
         teamEntry.completedAssignments += 1;
       } else {
         teamEntry.activeAssignments += 1;
       }
       if (!teamEntry.latestStatus) {
-        teamEntry.latestStatus = teamStatus;
+        teamEntry.latestStatus = isReleasedOrCancelled && RELEASED_OR_CANCELLED_STATUSES.has(allocStatusKey)
+          ? row.AllocationStatus
+          : teamStatus;
       }
 
-      const startIso = toIsoString(row.TeamAddedAt);
-      const endIso = toIsoString(row.TeamCompletedAt) ?? toIsoString(row.IncidentResolvedAt);
-      teamEntry.handlingMinutes.push(minutesBetween(startIso, endIso));
+      if (!isReleasedOrCancelled) {
+        const startIso = toIsoString(row.TeamAddedAt);
+        const endIso = toIsoString(row.TeamCompletedAt) ?? toIsoString(row.IncidentResolvedAt);
+        teamEntry.handlingMinutes.push(minutesBetween(startIso, endIso));
+      }
     }
   }
 
@@ -903,21 +977,30 @@ function buildResourceUtilisationReport(
     .map((entry) => {
       const registeredTeams = entry.registeredTeamIds.size;
       const deployed = entry.deployedTeamIds.size;
-      const denominator = Math.max(registeredTeams, deployed);
+      const currentlyDeployed = entry.currentlyDeployedTeamIds.size;
+      const denominator = Math.max(registeredTeams, deployed, currentlyDeployed);
       const utilisationRatePercent =
         denominator > 0 ? Math.min(100, Math.round((deployed / denominator) * 1000) / 10) : 0;
+      const activeUtilisationRatePercent =
+        denominator > 0
+          ? Math.min(100, Math.round((currentlyDeployed / denominator) * 1000) / 10)
+          : 0;
 
       return {
         authorityTypeId: entry.authorityTypeId,
         authorityName: entry.authorityName,
         registeredTeams,
         deployedTeams: deployed,
+        currentlyDeployedTeams: currentlyDeployed,
+        availableTeams: Math.max(0, registeredTeams - currentlyDeployed),
         allocationCount: entry.allocationIds.size,
         activeAllocations: entry.activeAllocationIds.size,
         dispatchCount: entry.dispatchCount,
         activeDispatches: entry.activeDispatches,
         completedDispatches: entry.completedDispatches,
+        releasedDispatches: entry.releasedDispatches,
         utilisationRatePercent,
+        activeUtilisationRatePercent,
       };
     })
     .sort(
@@ -935,33 +1018,43 @@ function buildResourceUtilisationReport(
       totalAssignments: entry.totalAssignments,
       activeAssignments: entry.activeAssignments,
       completedAssignments: entry.completedAssignments,
+      releasedAssignments: entry.releasedAssignments,
       latestStatus: entry.latestStatus ?? 'Standby',
       avgHandlingMinutes: averageOrNull(entry.handlingMinutes),
     }))
     .sort(
       (a, b) =>
-        b.totalAssignments - a.totalAssignments ||
         b.activeAssignments - a.activeAssignments ||
+        b.totalAssignments - a.totalAssignments ||
         a.responderName.localeCompare(b.responderName),
     );
 
   const totalRegisteredTeams = registeredTeamRows.length;
   const deployedTeams = deployedTeamIds.size;
-  const totalPool = Math.max(totalRegisteredTeams, deployedTeams);
+  const currentlyDeployedTeams = currentlyDeployedTeamIds.size;
+  const totalPool = Math.max(totalRegisteredTeams, deployedTeams, currentlyDeployedTeams);
   const utilisationRatePercent =
     totalPool > 0 ? Math.min(100, Math.round((deployedTeams / totalPool) * 1000) / 10) : 0;
+  const activeUtilisationRatePercent =
+    totalPool > 0
+      ? Math.min(100, Math.round((currentlyDeployedTeams / totalPool) * 1000) / 10)
+      : 0;
   const activeAllocations = Array.from(seenAllocations.values()).filter(Boolean).length;
 
   return {
     totalRegisteredTeams,
     deployedTeams,
+    currentlyDeployedTeams,
+    availableTeams: Math.max(0, totalRegisteredTeams - currentlyDeployedTeams),
     idleTeams: Math.max(0, totalRegisteredTeams - deployedTeams),
     utilisationRatePercent,
+    activeUtilisationRatePercent,
     totalAllocations: seenAllocations.size,
     activeAllocations,
     totalDispatches,
     activeDispatches,
     completedDispatches,
+    releasedDispatches,
     byAuthority,
     teams,
   };
@@ -980,7 +1073,7 @@ export async function getAnalyticsDashboard(
   const bySeverity = buildSeverityBreakdown(disasterRows, incidentRows);
   const trends = buildTrends(disasters, incidents);
   const responseTimes = buildResponseTimeReport(incidents);
-  const regions = buildRegionReport(disasterRows, incidentRows);
+  const regions = buildRegionReport(disasterRows, incidentRows, filters.region);
   const resources = buildResourceUtilisationReport(allocationRows, registeredTeamRows);
 
   const resolvedIncidents = incidents.filter((item) =>

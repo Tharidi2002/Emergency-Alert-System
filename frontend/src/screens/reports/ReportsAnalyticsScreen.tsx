@@ -30,6 +30,7 @@ import {
   formatCoordinates,
   formatTimestamp,
   getErrorMessage,
+  getSeverityColor,
   getStatusBadgeTone,
 } from '../../utils/statusFormatters';
 
@@ -105,13 +106,13 @@ export function ReportsAnalyticsScreen({
     let to: string | undefined;
 
     if (periodPreset === '7d') {
-      from = daysAgoIso(7);
+      from = daysAgoIso(6);
       to = new Date().toISOString().slice(0, 10);
     } else if (periodPreset === '30d') {
-      from = daysAgoIso(30);
+      from = daysAgoIso(29);
       to = new Date().toISOString().slice(0, 10);
     } else if (periodPreset === '90d') {
-      from = daysAgoIso(90);
+      from = daysAgoIso(89);
       to = new Date().toISOString().slice(0, 10);
     } else if (periodPreset === 'custom') {
       from = fromDate.trim() || undefined;
@@ -169,11 +170,18 @@ export function ReportsAnalyticsScreen({
 
     try {
       const { blob, filename } = await downloadReportExport(format, exportType, activeFilters, actor);
-      saveBlobFile(blob, filename);
-      setFeedback({
-        kind: 'success',
-        message: `${format.toUpperCase()} report downloaded: ${filename}`,
-      });
+      const downloaded = saveBlobFile(blob, filename);
+      if (downloaded) {
+        setFeedback({
+          kind: 'success',
+          message: `${format.toUpperCase()} report downloaded: ${filename}`,
+        });
+      } else {
+        setFeedback({
+          kind: 'error',
+          message: `Report generated (${filename}), but direct ${format.toUpperCase()} file download is only supported in the web browser.`,
+        });
+      }
     } catch (err) {
       setFeedback({
         kind: 'error',
@@ -519,24 +527,24 @@ export function ReportsAnalyticsScreen({
                 <View className="flex-row flex-wrap gap-3">
                   <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
                     <Text className="text-xs font-semibold uppercase text-slate-500">
-                      Team Utilisation
+                      Period Utilisation
                     </Text>
                     <Text className="mt-1 text-2xl font-extrabold text-cobalt">
                       {report.resources.utilisationRatePercent}%
                     </Text>
                     <Text className="mt-0.5 text-xs text-slate-500">
-                      {report.resources.deployedTeams} deployed / {report.resources.totalRegisteredTeams} registered
+                      {report.resources.deployedTeams} deployed in period / {report.resources.totalRegisteredTeams} registered
                     </Text>
                   </View>
                   <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
                     <Text className="text-xs font-semibold uppercase text-slate-500">
-                      Authority Allocations
+                      Currently Active Teams
                     </Text>
                     <Text className="mt-1 text-2xl font-extrabold text-cobalt">
-                      {report.resources.totalAllocations}
+                      {report.resources.currentlyDeployedTeams}
                     </Text>
                     <Text className="mt-0.5 text-xs text-slate-500">
-                      {report.resources.activeAllocations} active
+                      {report.resources.activeUtilisationRatePercent}% active now | {report.resources.availableTeams} available
                     </Text>
                   </View>
                   <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
@@ -547,18 +555,18 @@ export function ReportsAnalyticsScreen({
                       {report.resources.totalDispatches}
                     </Text>
                     <Text className="mt-0.5 text-xs text-slate-500">
-                      {report.resources.activeDispatches} active | {report.resources.completedDispatches} completed
+                      {report.resources.activeDispatches} active | {report.resources.completedDispatches} completed | {report.resources.releasedDispatches} released
                     </Text>
                   </View>
                   <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">
                     <Text className="text-xs font-semibold uppercase text-slate-500">
-                      Standby Capacity
+                      Authority Allocations
                     </Text>
                     <Text className="mt-1 text-2xl font-extrabold text-cobalt">
-                      {report.resources.idleTeams}
+                      {report.resources.totalAllocations}
                     </Text>
                     <Text className="mt-0.5 text-xs text-slate-500">
-                      Available response teams
+                      {report.resources.activeAllocations} active | {report.resources.idleTeams} idle in period
                     </Text>
                   </View>
                 </View>
@@ -592,9 +600,9 @@ export function ReportsAnalyticsScreen({
                           />
                         </View>
                         <Text className="mt-2 text-xs text-slate-500">
-                          Teams: {auth.deployedTeams}/{auth.registeredTeams} deployed | Allocations:{' '}
-                          {auth.allocationCount} ({auth.activeAllocations} active) | Dispatches:{' '}
-                          {auth.dispatchCount} ({auth.completedDispatches} completed)
+                          Active now: {auth.currentlyDeployedTeams} ({auth.availableTeams} available) | Period deployed:{' '}
+                          {auth.deployedTeams}/{auth.registeredTeams} | Dispatches: {auth.dispatchCount} ({auth.activeDispatches} active,{' '}
+                          {auth.completedDispatches} completed, {auth.releasedDispatches} released)
                         </Text>
                       </View>
                     ))
@@ -631,7 +639,7 @@ export function ReportsAnalyticsScreen({
                         </View>
                         <Text className="mt-2 text-xs text-slate-600">
                           Dispatches: {team.totalAssignments} | Active: {team.activeAssignments} |{' '}
-                          Completed: {team.completedAssignments} | Avg Handling:{' '}
+                          Completed: {team.completedAssignments} | Released: {team.releasedAssignments} | Avg Handling:{' '}
                           {formatMinutes(team.avgHandlingMinutes)}
                         </Text>
                       </View>
@@ -707,7 +715,7 @@ export function ReportsAnalyticsScreen({
                           </View>
                           <View className="flex-row flex-wrap items-center gap-1.5">
                             <StatusBadge
-                              customBackground={item.severityColor || '#475569'}
+                              customBackground={getSeverityColor(item.severity, item.severityColor)}
                               label={item.severity}
                             />
                             <StatusBadge
@@ -749,7 +757,7 @@ export function ReportsAnalyticsScreen({
                           </View>
                           <View className="flex-row flex-wrap items-center gap-1.5">
                             <StatusBadge
-                              customBackground={item.severityColor || '#475569'}
+                              customBackground={getSeverityColor(item.severity, item.severityColor)}
                               label={item.severity}
                             />
                             <StatusBadge
