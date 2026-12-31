@@ -12,11 +12,11 @@ const mockUsers = new Map<
 
 const mockRecordAuditEvent = jest.fn().mockResolvedValue(undefined);
 jest.mock('../src/modules/module07/audit/audit.service', () => ({
-  recordAuditEvent: (...args: unknown[]) => mockRecordAuditEvent(...args),
+  recordAuditEvent: (...args: unknown[]): Promise<void> => mockRecordAuditEvent(...args),
 }));
 
 jest.mock('../src/modules/module07/auth/auth.repository', () => ({
-  findActiveUserById: async (id: number) => mockUsers.get(id) ?? null,
+  findActiveUserById: async (id: number): Promise<{ U_ID: number; Username: string; UserType: UserRole; AuthorityTypeID: number | null } | null> => mockUsers.get(id) ?? null,
 }));
 
 function authHeader(userId: number, role: UserRole, authorityTypeId: number | null = null): string {

@@ -839,7 +839,7 @@ function buildResourceUtilisationReport(
     }
   >();
 
-  const ensureAuthority = (authorityTypeId: number | null, authorityName: string) => {
+  const ensureAuthority = (authorityTypeId: number | null, authorityName: string): NonNullable<ReturnType<typeof authorityMap.get>> => {
     const key = authorityTypeId !== null ? `id:${authorityTypeId}` : `name:${authorityName}`;
     let entry = authorityMap.get(key);
     if (!entry) {

@@ -37,6 +37,7 @@ export async function createStatusType(
   input: { name: string; scope: StatusScope; isActive?: boolean },
   _actor?: ActorSession,
 ): Promise<StatusTypeItem> {
+  void _actor;
   const response = await apiClient.post<StatusTypeItem>('/status/types', input);
   return response.data;
 }
@@ -46,6 +47,7 @@ export async function updateStatusTypeState(
   isActive: boolean,
   _actor?: ActorSession,
 ): Promise<StatusTypeItem> {
+  void _actor;
   const response = await apiClient.patch<StatusTypeItem>(`/status/types/${statusId}`, {
     isActive,
   });
@@ -73,6 +75,7 @@ export async function updateDisasterStatus(
   statusId: number,
   _actor?: ActorSession,
 ): Promise<StatusUpdateResult> {
+  void _actor;
   const response = await apiClient.patch<StatusUpdateResult>(
     `/status/disasters/${disasterId}/status`,
     { statusId },
@@ -95,6 +98,7 @@ export async function getIncidentProgress(
   incidentId: number,
   _actor?: ActorSession,
 ): Promise<IncidentProgressDetail> {
+  void _actor;
   const response = await apiClient.get<IncidentProgressDetail>(`/status/incidents/${incidentId}`);
   return response.data;
 }
@@ -104,6 +108,7 @@ export async function updateIncidentStatus(
   input: { statusId: number; notes?: string },
   _actor?: ActorSession,
 ): Promise<StatusUpdateResult> {
+  void _actor;
   const response = await apiClient.patch<StatusUpdateResult>(
     `/status/incidents/${incidentId}/status`,
     input,
@@ -115,6 +120,7 @@ export async function getResponderAssignments(
   userId: number,
   _actor?: ActorSession,
 ): Promise<ResponderAssignmentsResponse> {
+  void _actor;
   const response = await apiClient.get<ResponderAssignmentsResponse>(
     `/status/responders/${userId}/assignments`,
   );
@@ -124,6 +130,7 @@ export async function getResponderAssignments(
 export async function getAuthorityAllocations(
   _actor?: ActorSession,
 ): Promise<AuthorityAllocationsResponse> {
+  void _actor;
   const response = await apiClient.get<AuthorityAllocationsResponse>('/status/allocations');
   return response.data;
 }
@@ -133,6 +140,7 @@ export async function updateAllocationStatus(
   allocationStatus: AllocationStatusValue,
   _actor?: ActorSession,
 ): Promise<StatusUpdateResult> {
+  void _actor;
   const response = await apiClient.patch<StatusUpdateResult>(
     `/status/allocations/${allocationId}/status`,
     { allocationStatus },
@@ -145,6 +153,7 @@ export async function updateTeamAllocationStatus(
   input: { statusId: number; notes?: string },
   _actor?: ActorSession,
 ): Promise<StatusUpdateResult> {
+  void _actor;
   const response = await apiClient.patch<StatusUpdateResult>(
     `/status/team-allocations/${teamAllocationId}/status`,
     input,

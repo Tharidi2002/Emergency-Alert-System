@@ -17,6 +17,7 @@ export async function getAnalyticsDashboard(
   filters: ReportFilters,
   _actor?: ActorSession,
 ): Promise<AnalyticsDashboardResponse> {
+  void _actor;
   const response = await apiClient.get<AnalyticsDashboardResponse>('/reports/dashboard', {
     params: cleanParams(filters),
   });
@@ -45,6 +46,7 @@ export async function downloadReportExport(
   filters: ReportFilters,
   _actor?: ActorSession,
 ): Promise<{ blob: Blob; filename: string }> {
+  void _actor;
   try {
     const response = await apiClient.get<Blob>(`/reports/export/${format}`, {
       params: { ...cleanParams(filters), reportType },
