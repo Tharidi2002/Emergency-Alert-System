@@ -85,6 +85,7 @@ const SAMPLE_INCIDENTS = [
     Name: 'Bridge Approach Submerged',
     RecordedAt: '2026-12-15T08:10:00.000Z',
     ViewedAt: '2026-12-15T08:20:00.000Z',
+    VerifiedAt: '2026-12-15T08:20:00.000Z',
     TypeName: 'Flood',
     Level_Name: 'High',
     Level_No: 3,
@@ -104,6 +105,7 @@ const SAMPLE_INCIDENTS = [
     Name: 'Main Road Blocked',
     RecordedAt: '2026-11-20T11:00:00.000Z',
     ViewedAt: '2026-11-20T11:15:00.000Z',
+    VerifiedAt: '2026-11-20T11:15:00.000Z',
     TypeName: 'Landslide',
     Level_Name: 'Medium',
     Level_No: 2,
@@ -428,7 +430,7 @@ describe('Reporting and Analytics API (/api/reports)', () => {
       )
       .mockResolvedValueOnce(
         asRows([
-          { U_ID: 42, ResponderName: 'Alpha Rescue Team', Username: 'alpha', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
+          { U_ID: 42, ActiveNow: 1, ResponderName: 'Alpha Rescue Team', Username: 'alpha', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
           { U_ID: 43, ResponderName: 'Bravo Medical Unit', Username: 'bravo', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
           { U_ID: 44, ResponderName: 'Charlie Boat Crew', Username: 'charlie', AuthorityTypeID: 3, AuthorityName: 'Disaster Management Centre' },
         ]),
@@ -466,5 +468,65 @@ describe('Reporting and Analytics API (/api/reports)', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.error).toContain('No matching records');
+  });
+
+  it('keeps first viewing separate and counts only verification, linkage and recorded dispatch events', async () => {
+    const base = SAMPLE_INCIDENTS[0];
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([
+        { ...base, VerifiedAt: '2026-12-15T08:25:00.000Z', AttachedAt: '2026-12-15T09:00:00.000Z' },
+        { ...base, IN_ID: 102, VerifiedAt: null, DI_ID: null, AttachedAt: null, FirstDispatchedAt: null },
+      ]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/reports/response-times')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    expect(res.body.responseTimes).toMatchObject({
+      avgVerificationMinutes: 15,
+      avgDispatchMinutes: 20,
+      records: [
+        { viewedAt: base.ViewedAt, verificationMinutes: 15, dispatchMinutes: 20 },
+        { viewedAt: base.ViewedAt, verificationMinutes: null, dispatchMinutes: null },
+      ],
+    });
+    const [query, params] = mockExecuteReadQuery.mock.calls[1];
+    expect(query).toContain('MIN(dispatch_event.ChangedAt)');
+    expect(query).toContain('dispatch_event.TA_ID = ta.TA_ID');
+    expect(query).toContain("LOWER(dispatch_type.StatusName) = 'dispatched'");
+    expect(query).toContain('officer_sub.AuthorityTypeID = ?');
+    expect(query).not.toContain('MIN(ta.AddedAt)');
+    expect(params).toEqual([3, 3, 3]);
+  });
+
+  it('keeps current availability independent of the reporting period and scoped to the officer', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([
+        { ...SAMPLE_REGISTERED_TEAMS[0], ActiveNow: 1 },
+        { ...SAMPLE_REGISTERED_TEAMS[1], ActiveNow: 0 },
+      ]));
+    const res = await request(app)
+      .get('/api/reports/resources?from=2025-01-01&to=2025-01-07&region=Galle&category=Fire')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    expect(res.body.resources).toMatchObject({
+      deployedTeams: 0, totalDispatches: 0, currentlyDeployedTeams: 1,
+      availableTeams: 1, activeUtilisationRatePercent: 50,
+      byAuthority: [{ authorityTypeId: 3, currentlyDeployedTeams: 1, availableTeams: 1 }],
+    });
+    const [period] = mockExecuteReadQuery.mock.calls[2];
+    const [roster, params] = mockExecuteReadQuery.mock.calls[3];
+    expect(period).toContain('i.RecordedAt >= ?');
+    expect(roster).not.toContain('RecordedAt');
+    expect(roster).toContain('live_ta.AllocatedTo = u.U_ID');
+    expect(roster).toContain('live_owner.AuthorityTypeID = ui.AuthorityTypeID');
+    expect(roster).toContain("live_ia.AllocationStatus NOT IN ('Released', 'Cancelled')");
+    expect(roster).toContain('LOWER(live_team.StatusName) NOT IN');
+    expect(roster).toContain('LOWER(live_inc.StatusName) NOT IN');
+    expect(params).toEqual([3]);
   });
 });

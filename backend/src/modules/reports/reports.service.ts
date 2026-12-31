@@ -255,6 +255,7 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
            FROM incident_status ish_v
            INNER JOIN status_types st_v ON ish_v.ST_ID = st_v.ST_ID
            WHERE ish_v.IN_ID = i.IN_ID
+             AND st_v.StatusScope = 'Administrator'
              AND LOWER(st_v.StatusName) = 'verified'
          ) AS VerifiedAt,
          di.AttachedAt AS AttachedAt,
@@ -273,10 +274,14 @@ async function fetchRawData(filters: ReportFilters, actor?: ActorContext): Promi
            WHERE ia.IN_ID = i.IN_ID${incidentAllocAuthorityClause}
          ) AS FirstAllocatedAt,
          (
-           SELECT MIN(ta.AddedAt)
+           SELECT MIN(dispatch_event.ChangedAt)
            FROM incident_allocation ia
            INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID${incidentAllocAuthorityJoin}
+           INNER JOIN team_allocation_status_history dispatch_event ON dispatch_event.TA_ID = ta.TA_ID
+           INNER JOIN status_types dispatch_type ON dispatch_type.ST_ID = dispatch_event.ST_ID
            WHERE ia.IN_ID = i.IN_ID${incidentAllocAuthorityClause}
+             AND dispatch_type.StatusScope = 'Authorities'
+             AND LOWER(dispatch_type.StatusName) = 'dispatched'
          ) AS FirstDispatchedAt,
          (
            SELECT MIN(ish.EffectedAt)
@@ -312,8 +317,10 @@ function buildIncidentRecords(rows: IncidentReportRow[]): IncidentResponseRecord
   return rows.map((row) => {
     const recordedAt = toIsoString(row.RecordedAt) ?? String(row.RecordedAt);
     const viewedAt = toIsoString(row.ViewedAt);
+    // Older M01 reports have only a disaster link. Opening a report is not verification.
     const verifiedAt =
-      toIsoString(row.VerifiedAt ?? null) ?? toIsoString(row.AttachedAt ?? null) ?? viewedAt;
+      toIsoString(row.VerifiedAt ?? null) ??
+      (row.DI_ID != null ? toIsoString(row.AttachedAt ?? null) : null);
     const allocatedAt = toIsoString(row.FirstAllocatedAt);
     const dispatchedAt = toIsoString(row.FirstDispatchedAt);
     const resolvedAt = toIsoString(row.ResolvedAt);
@@ -328,7 +335,7 @@ function buildIncidentRecords(rows: IncidentReportRow[]): IncidentResponseRecord
       disasterName: row.DisasterName,
       regionName: parseRegions(row.RegionNames).join(', '),
       recordedAt,
-      viewedAt: verifiedAt,
+      viewedAt,
       allocatedAt,
       dispatchedAt,
       resolvedAt,
@@ -664,6 +671,7 @@ interface AllocationResourceRow extends mysql.RowDataPacket {
 }
 
 interface RegisteredTeamRow extends mysql.RowDataPacket {
+  ActiveNow: number;
   U_ID: number;
   ResponderName: string | null;
   Username: string;
@@ -692,6 +700,8 @@ async function fetchResourceRawData(
   const allocClauses = ['i.IsDeleted = 0', ...allocFilter.clauses];
   const allocParams: SqlParam[] = [...allocFilter.params];
 
+  // Current availability is a snapshot of the authorised roster. Historical
+  // filters belong only to the period metrics, even for a still-open incident.
   const teamClauses = ['u.IsDeleted = 0', 'u.AccAval = 1', "ui.UserType = 'Emergency_Team'"];
   const teamParams: SqlParam[] = [];
 
@@ -761,6 +771,21 @@ async function fetchResourceRawData(
          u.U_ID,
          TRIM(CONCAT_WS(' ', ui.F_Name, ui.M_Name, ui.L_Name)) AS ResponderName,
          u.Username,
+         EXISTS (
+           SELECT 1
+           FROM team_allocation live_ta
+           JOIN incident_allocation live_ia ON live_ia.AL_ID = live_ta.AL_ID
+           JOIN incidents live_i ON live_i.IN_ID = live_ia.IN_ID
+           JOIN status_types live_team ON live_team.ST_ID = live_ta.CurrentStatusID
+           JOIN status_types live_inc ON live_inc.ST_ID = live_i.StatusID
+           JOIN user_info live_owner ON live_owner.U_ID = live_ia.U_ID
+           WHERE live_ta.AllocatedTo = u.U_ID
+             ${actor?.role === 'Government_Officer' ? 'AND live_owner.AuthorityTypeID = ui.AuthorityTypeID' : ''}
+             AND live_i.IsDeleted = 0
+             AND live_ia.AllocationStatus NOT IN ('Released', 'Cancelled')
+             AND LOWER(live_team.StatusName) NOT IN ('completed','resolved','closed','released','cancelled','rejected')
+             AND LOWER(live_inc.StatusName) NOT IN ('completed','resolved','closed','released','cancelled','rejected')
+         ) AS ActiveNow,
          ui.AuthorityTypeID,
          COALESCE(at.AuthorityName, 'Unassigned Authority') AS AuthorityName
        FROM users u
@@ -838,6 +863,7 @@ function buildResourceUtilisationReport(
     }
   >();
 
+  const currentlyDeployedTeamIds = new Set<number>();
   for (const reg of registeredTeamRows) {
     const userId = Number(reg.U_ID);
     const authorityId = reg.AuthorityTypeID !== null ? Number(reg.AuthorityTypeID) : null;
@@ -846,6 +872,10 @@ function buildResourceUtilisationReport(
 
     const authEntry = ensureAuthority(authorityId, authorityName);
     authEntry.registeredTeamIds.add(userId);
+    if (Number(reg.ActiveNow) === 1) {
+      currentlyDeployedTeamIds.add(userId);
+      authEntry.currentlyDeployedTeamIds.add(userId);
+    }
 
     if (!teamMap.has(userId)) {
       teamMap.set(userId, {
@@ -865,7 +895,6 @@ function buildResourceUtilisationReport(
   const seenAllocations = new Map<number, boolean>();
   const seenDispatches = new Set<number>();
   const deployedTeamIds = new Set<number>();
-  const currentlyDeployedTeamIds = new Set<number>();
 
   let totalDispatches = 0;
   let activeDispatches = 0;
@@ -910,15 +939,10 @@ function buildResourceUtilisationReport(
         RELEASED_OR_CANCELLED_STATUSES.has(allocStatusKey);
       const isCompleted =
         !isReleasedOrCancelled && (CLOSED_STATUSES.has(teamStatusKey) || incidentClosed);
-      const isActive = !isReleasedOrCancelled && !isCompleted;
 
       if (!isReleasedOrCancelled) {
         deployedTeamIds.add(responderId);
         authEntry.deployedTeamIds.add(responderId);
-      }
-      if (isActive) {
-        currentlyDeployedTeamIds.add(responderId);
-        authEntry.currentlyDeployedTeamIds.add(responderId);
       }
 
       authEntry.dispatchCount += 1;
@@ -982,8 +1006,8 @@ function buildResourceUtilisationReport(
       const utilisationRatePercent =
         denominator > 0 ? Math.min(100, Math.round((deployed / denominator) * 1000) / 10) : 0;
       const activeUtilisationRatePercent =
-        denominator > 0
-          ? Math.min(100, Math.round((currentlyDeployed / denominator) * 1000) / 10)
+        registeredTeams > 0
+          ? Math.round((currentlyDeployed / registeredTeams) * 1000) / 10
           : 0;
 
       return {
@@ -1036,8 +1060,8 @@ function buildResourceUtilisationReport(
   const utilisationRatePercent =
     totalPool > 0 ? Math.min(100, Math.round((deployedTeams / totalPool) * 1000) / 10) : 0;
   const activeUtilisationRatePercent =
-    totalPool > 0
-      ? Math.min(100, Math.round((currentlyDeployedTeams / totalPool) * 1000) / 10)
+    totalRegisteredTeams > 0
+      ? Math.round((currentlyDeployedTeams / totalRegisteredTeams) * 1000) / 10
       : 0;
   const activeAllocations = Array.from(seenAllocations.values()).filter(Boolean).length;
 

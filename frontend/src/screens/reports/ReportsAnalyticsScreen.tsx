@@ -488,6 +488,11 @@ export function ReportsAnalyticsScreen({
             {activeTab === 'response' ? (
               <View className="gap-4">
                 <ResponseTimeBarChart report={report.responseTimes} />
+                <Text className="text-xs text-slate-600">
+                  Verification uses the first recorded verification or, if missing, the disaster
+                  link time as an estimate. Dispatch uses the first recorded dispatch. Missing
+                  times are excluded from averages.
+                </Text>
 
                 <View className="gap-2.5 rounded-xl border border-slate-200 bg-white p-4">
                   <Text className="text-sm font-extrabold text-cobalt">
@@ -545,6 +550,9 @@ export function ReportsAnalyticsScreen({
                     </Text>
                     <Text className="mt-0.5 text-xs text-slate-500">
                       {report.resources.activeUtilisationRatePercent}% active now | {report.resources.availableTeams} available
+                    </Text>
+                    <Text className="text-xs text-slate-500">
+                      Current availability across all dates, categories and regions
                     </Text>
                   </View>
                   <View className="min-w-[155px] flex-1 rounded-xl border border-slate-200 bg-white p-4">

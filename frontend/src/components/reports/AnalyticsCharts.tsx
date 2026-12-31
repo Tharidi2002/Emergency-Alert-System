@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { getSeverityColor } from '../../utils/statusFormatters';
 import type {
   CategoryBreakdownItem,
   ResponseTimeReport,
@@ -212,9 +213,10 @@ export function SeverityDistributionChart({
         {items.map((item) => (
           <View
             key={item.severity}
+            testID={`severity-segment-${item.levelNo}`}
             style={{
               width: `${Math.max(4, item.sharePercent)}%`,
-              backgroundColor: item.color || '#475569',
+              backgroundColor: getSeverityColor(item.severity, item.color),
             }}
           />
         ))}
@@ -228,8 +230,9 @@ export function SeverityDistributionChart({
           >
             <View className="flex-row items-center gap-2.5">
               <View
+                testID={`severity-key-${item.levelNo}`}
                 className="h-3 w-3 rounded-full"
-                style={{ backgroundColor: item.color || '#475569' }}
+                style={{ backgroundColor: getSeverityColor(item.severity, item.color) }}
               />
               <View>
                 <Text className="text-sm font-bold text-slate-800">{item.severity}</Text>

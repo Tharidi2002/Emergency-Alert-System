@@ -863,33 +863,12 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       .set('Authorization', authHeader(99, 'Civilian'));
     expect(linkedRes.status).toBe(200);
 
-    // Government_Officer without authorityTypeId is blocked (403) from incident progress
-    mockExecuteReadQuery.mockResolvedValueOnce(
-      asRows([
-        {
-          IN_ID: 302,
-          Name: 'Verified Bridge Flood',
-          Description: 'Linked to disaster',
-          RecordedBy: 88,
-          RecordedAt: '2026-12-28T05:10:00.000Z',
-          ViewedAt: null,
-          TypeName: 'Flood',
-          Level_Name: 'High',
-          Level_No: 3,
-          Color: '#DC2626',
-          StatusID: 4,
-          CurrentStatusName: 'In Progress',
-          DI_ID: 10,
-          DisasterName: 'Kelani River Flood',
-          Longitude: 79.86,
-          Latitude: 6.92,
-        },
-      ]),
-    );
+    mockExecuteReadQuery.mockClear();
     const officerNoAuth = await request(app)
       .get('/api/status/incidents/302')
       .set('Authorization', authHeader(25, 'Government_Officer'));
     expect(officerNoAuth.status).toBe(403);
+    expect(mockExecuteReadQuery).not.toHaveBeenCalled();
 
     // Responder CAN close incident when the other assigned team is Released
     const mockQueryRead = jest.fn();
@@ -957,5 +936,61 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       .send({ statusId: 6, notes: 'All active teams finished' });
     expect(allowedClose.status).toBe(200);
     expect(allowedClose.body.newStatus).toBe('Resolved');
+  });
+
+  it('includes a linked M01 report in civilian disaster details and still hides rejected reports', async () => {
+    const linked = {
+      DI_ID: 10, IN_ID: 101, IncidentName: 'River', RecordedBy: 33,
+      StatusName: 'Incident Recorded', Level_Name: 'High', Color: null,
+      RecordedAt: '2026-12-20T08:00:00.000Z',
+    };
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([{
+        DI_ID: 10, DisasterName: 'Flood', DirectStatusName: null, DirectStatusId: null,
+        EventCreatedAt: linked.RecordedAt, Level_No: 3, Longitude: null, Latitude: null,
+      }]))
+      .mockResolvedValueOnce(asRows([linked, { ...linked, IN_ID: 102, StatusName: 'Rejected' }]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/disasters/10')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(res.status).toBe(200);
+    expect(res.body.incidents.map((i: { incidentId: number }) => i.incidentId)).toEqual([101]);
+  });
+
+  it('scopes the incident, allocation and both history queries to the authenticated officer', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([{
+        IN_ID: 101, Name: 'Flood', StatusID: 14, CurrentStatusName: 'On Scene',
+        RecordedAt: '2026-12-20T08:00:00.000Z', RecordedBy: 99, DI_ID: null,
+        Level_No: 3, Longitude: null, Latitude: null,
+      }]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([{
+        ISH_ID: 9, StatusName: 'On Scene', StatusScope: 'Team', ChangedBy: 42,
+        ChangedByName: 'Team A', EffectedAt: '2026-12-20T09:00:00.000Z',
+      }]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/incidents/101')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    expect(res.body.history).toMatchObject([{ historyId: 9, previousStatus: null }]);
+    const calls = mockExecuteReadQuery.mock.calls;
+    expect(calls[0][0]).toContain('own_ia.IN_ID = i.IN_ID AND own_ui.AuthorityTypeID = ?');
+    expect(calls[0][1]).toEqual([101, 3]);
+    expect(calls[1][0]).toContain('officer_ui.AuthorityTypeID = ?');
+    expect(calls[1][1]).toEqual([101, 3]);
+    expect(calls[2][0]).toContain('ist.IN_ID = ? AND ui.AuthorityTypeID = ?');
+    expect(calls[2][1]).toEqual([101, 3]);
+    expect(calls[3][0]).toContain('officer_ui.AuthorityTypeID = ? AND ui.AuthorityTypeID = ?');
+    expect(calls[3][1]).toEqual([101, 3, 3]);
+  });
+
+  it('does not query history for an incident outside the officer allocation scope', async () => {
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/incidents/101')
+      .set('Authorization', authHeader(19, 'Government_Officer', 8));
+    expect(res.status).toBe(404);
+    expect(mockExecuteReadQuery).toHaveBeenCalledTimes(1);
+    expect(mockExecuteReadQuery.mock.calls[0][1]).toEqual([101, 8]);
   });
 });

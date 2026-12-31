@@ -147,16 +147,16 @@ export function ResponderAssignmentsScreen({
   };
 
   const saveOperationalStatus = async (
-    incidentId: number,
-    currentStatusId: number | null,
+    item: ResponderAssignmentItem,
   ): Promise<void> => {
-    const statusId = pickedStatus[incidentId];
-    if (!statusId || statusId === currentStatusId) {
+    const { incidentId, teamAllocationId, incidentStatusId } = item;
+    const statusId = pickedStatus[teamAllocationId];
+    if (!statusId || !teamStatuses.some((st) => st.id === statusId) || statusId === incidentStatusId) {
       setFeedback({ kind: 'error', message: 'Select a different operational status first.' });
       return;
     }
 
-    const noteText = notesMap[incidentId]?.trim() || undefined;
+    const noteText = notesMap[teamAllocationId]?.trim() || undefined;
     setSaving(true);
     setFeedback(null);
 
@@ -169,10 +169,10 @@ export function ResponderAssignmentsScreen({
         kind: 'success',
         message: `Incident #${incidentId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}${derivedMsg}`,
       });
-      setNotesMap((prev) => ({ ...prev, [incidentId]: '' }));
+      setNotesMap((prev) => ({ ...prev, [teamAllocationId]: '' }));
       setPickedStatus((prev) => {
         const next = { ...prev };
-        delete next[incidentId];
+        delete next[teamAllocationId];
         return next;
       });
       await loadAssignments(true);
@@ -194,13 +194,13 @@ export function ResponderAssignmentsScreen({
     item: ResponderAssignmentItem,
     currentTeamStatusId: number | null,
   ): Promise<void> => {
-    const statusId = pickedStatus[item.incidentId];
-    if (!statusId || statusId === currentTeamStatusId) {
+    const statusId = pickedStatus[item.teamAllocationId];
+    if (!statusId || !teamStatuses.some((st) => st.id === statusId) || statusId === currentTeamStatusId) {
       setFeedback({ kind: 'error', message: 'Select a different team dispatch status first.' });
       return;
     }
 
-    const noteText = notesMap[item.incidentId]?.trim() || undefined;
+    const noteText = notesMap[item.teamAllocationId]?.trim() || undefined;
     setSaving(true);
     setFeedback(null);
 
@@ -214,10 +214,10 @@ export function ResponderAssignmentsScreen({
         kind: 'success',
         message: `Team assignment #${item.teamAllocationId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}`,
       });
-      setNotesMap((prev) => ({ ...prev, [item.incidentId]: '' }));
+      setNotesMap((prev) => ({ ...prev, [item.teamAllocationId]: '' }));
       setPickedStatus((prev) => {
         const next = { ...prev };
-        delete next[item.incidentId];
+        delete next[item.teamAllocationId];
         return next;
       });
       await loadAssignments(true);
@@ -354,23 +354,13 @@ export function ResponderAssignmentsScreen({
               </View>
             ) : (
               assignments.map((item) => {
-                const currentTeamStatusMatch = teamStatuses.find(
-                  (st) =>
-                    st.id === item.currentTeamStatusId ||
-                    st.name.trim().toLowerCase() === item.currentTeamStatus.trim().toLowerCase(),
-                );
-                const currentIncidentStatusMatch = teamStatuses.find(
-                  (st) => st.name.trim().toLowerCase() === item.incidentStatus.trim().toLowerCase(),
-                );
-                const currentTeamStatusId =
-                  currentTeamStatusMatch?.id ?? item.currentTeamStatusId ?? null;
-                const currentIncidentStatusId = currentIncidentStatusMatch?.id ?? null;
-                const chosenId = pickedStatus[item.incidentId] ?? currentTeamStatusId ?? undefined;
-                const canSaveTeam =
-                  !saving && chosenId !== undefined && chosenId !== currentTeamStatusId;
-                const canSaveIncident =
-                  !saving && chosenId !== undefined && chosenId !== currentIncidentStatusId;
-                const noteValue = notesMap[item.incidentId] ?? '';
+                const currentTeamStatusId = item.currentTeamStatusId;
+                const pickedId = pickedStatus[item.teamAllocationId];
+                const chosenId = pickedId ?? currentTeamStatusId;
+                const canSubmit = !saving && teamStatuses.some((st) => st.id === pickedId);
+                const canSaveTeam = canSubmit && pickedId !== currentTeamStatusId;
+                const canSaveIncident = canSubmit && pickedId !== item.incidentStatusId;
+                const noteValue = notesMap[item.teamAllocationId] ?? '';
                 const isSelected = selectedIncident?.incidentId === item.incidentId;
                 const incidentClosed = isIncidentClosed(item);
                 const deploymentInactive = isDeploymentInactive(item);
@@ -460,7 +450,7 @@ export function ResponderAssignmentsScreen({
                                   onPress={() =>
                                     setPickedStatus((prev) => ({
                                       ...prev,
-                                      [item.incidentId]: st.id,
+                                      [item.teamAllocationId]: st.id,
                                     }))
                                   }
                                 >
@@ -478,7 +468,7 @@ export function ResponderAssignmentsScreen({
                           <TextInput
                             className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
                             onChangeText={(text) =>
-                              setNotesMap((prev) => ({ ...prev, [item.incidentId]: text }))
+                              setNotesMap((prev) => ({ ...prev, [item.teamAllocationId]: text }))
                             }
                             placeholder="Field progress note (optional)..."
                             placeholderTextColor="#94A3B8"
@@ -506,7 +496,7 @@ export function ResponderAssignmentsScreen({
                               }`}
                               disabled={!canSaveIncident}
                               onPress={() =>
-                                void saveOperationalStatus(item.incidentId, currentIncidentStatusId)
+                                void saveOperationalStatus(item)
                               }
                             >
                               <Text className="text-xs font-bold text-white">

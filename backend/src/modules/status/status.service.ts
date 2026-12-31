@@ -670,7 +670,10 @@ export async function getDisasterStatusById(
       .filter((row) => {
         if (!isCivilian) return true;
         const recordedBy = Number((row as unknown as { RecordedBy?: number }).RecordedBy);
-        return !isHiddenFromPublic(row.StatusName) || (actor !== undefined && recordedBy === actor.userId);
+        return (
+          !isHiddenFromPublic(row.StatusName, true) ||
+          (actor !== undefined && recordedBy === actor.userId)
+        );
       })
       .map((row) => ({
       incidentId: Number(row.IN_ID),
@@ -881,7 +884,16 @@ export async function listIncidents(
 async function getIncidentStatusHistory(
   incidentId: number,
   hideInternalUserIds: boolean,
+  authorityTypeId?: number,
 ): Promise<IncidentHistoryItem[]> {
+  // Shared incidents can contain changes made by several authorities.
+  // Filter before computing previousStatus so hidden transitions stay private.
+  const conditions = ['ist.IN_ID = ?'];
+  const params: SqlParam[] = [incidentId];
+  if (authorityTypeId !== undefined) {
+    conditions.push('ui.AuthorityTypeID = ?');
+    params.push(authorityTypeId);
+  }
   const rows = await executeReadQuery<IncidentHistoryRow[]>(
     `SELECT
        ist.ISH_ID,
@@ -893,9 +905,9 @@ async function getIncidentStatusHistory(
      FROM incident_status ist
      INNER JOIN status_types st ON ist.ST_ID = st.ST_ID
      LEFT JOIN user_info ui ON ist.ChangedBy = ui.U_ID
-     WHERE ist.IN_ID = ?
+     WHERE ${conditions.join(' AND ')}
      ORDER BY ist.EffectedAt ASC, ist.ISH_ID ASC`,
-    [incidentId],
+    params,
   );
 
   return rows.map((row, index) => ({
@@ -917,8 +929,8 @@ async function getIncidentTeamStatusHistory(
   const conditions = ['ia.IN_ID = ?'];
   const params: SqlParam[] = [incidentId];
   if (authorityTypeId !== undefined) {
-    conditions.push('officer_ui.AuthorityTypeID = ?');
-    params.push(authorityTypeId);
+    conditions.push('officer_ui.AuthorityTypeID = ?', 'ui.AuthorityTypeID = ?');
+    params.push(authorityTypeId, authorityTypeId);
   }
   const rows = await executeReadQuery<TeamStatusHistoryRow[]>(
     `SELECT
@@ -967,6 +979,22 @@ export async function getIncidentProgressById(
     throw new HttpError(401, 'Authentication is required to view incident progress.');
   }
   const isCivilian = actor.role === 'Civilian';
+  const officerAuthorityTypeId =
+    actor.role === 'Government_Officer' ? actor.authorityTypeId : undefined;
+  if (actor.role === 'Government_Officer' && officerAuthorityTypeId == null) {
+    throw new HttpError(403, 'Government officer account has no verified authority membership.');
+  }
+
+  const incidentConditions = ['i.IN_ID = ?', 'i.IsDeleted = 0'];
+  const incidentParams: SqlParam[] = [incidentId];
+  if (officerAuthorityTypeId !== undefined) {
+    incidentConditions.push(`EXISTS (
+      SELECT 1 FROM incident_allocation own_ia
+      JOIN user_info own_ui ON own_ui.U_ID = own_ia.U_ID
+      WHERE own_ia.IN_ID = i.IN_ID AND own_ui.AuthorityTypeID = ?
+    )`);
+    incidentParams.push(officerAuthorityTypeId);
+  }
 
   const rows = await executeReadQuery<IncidentDetailRow[]>(
     `SELECT
@@ -992,8 +1020,8 @@ export async function getIncidentProgressById(
      INNER JOIN status_types st ON i.StatusID = st.ST_ID
      LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
      LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
-     WHERE i.IN_ID = ? AND i.IsDeleted = 0`,
-    [incidentId],
+     WHERE ${incidentConditions.join(' AND ')}`,
+    incidentParams,
   );
 
   const incident = rows[0];
@@ -1007,14 +1035,6 @@ export async function getIncidentProgressById(
     recordedBy !== actor.userId
   ) {
     throw new HttpError(403, 'You do not have permission to view this incident report.');
-  }
-
-  let officerAuthorityTypeId: number | undefined;
-  if (actor.role === 'Government_Officer') {
-    if (actor.authorityTypeId === undefined) {
-      throw new HttpError(403, 'Government officer account has no verified authority membership.');
-    }
-    officerAuthorityTypeId = actor.authorityTypeId;
   }
 
   const allocConditions = ['ia.IN_ID = ?'];
@@ -1044,7 +1064,7 @@ export async function getIncidentProgressById(
        ORDER BY ta.AddedAt DESC`,
       allocParams,
     ),
-    getIncidentStatusHistory(incidentId, isCivilian),
+    getIncidentStatusHistory(incidentId, isCivilian, officerAuthorityTypeId),
     getIncidentTeamStatusHistory(incidentId, isCivilian, officerAuthorityTypeId),
   ]);
 

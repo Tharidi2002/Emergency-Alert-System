@@ -490,4 +490,68 @@ describe('Module 04 Dedicated Role Screens', () => {
       severity: undefined,
     });
   });
+
+  it('shows linked M01 reports as Verified and hides unrelated pending or rejected reports', async () => {
+    const report = {
+      incidentId: 34, name: 'Linked flood', description: null, disasterType: 'Flood',
+      severityLevel: 'High', severityNo: 3, severityColor: null, location: null,
+      currentStatus: 'Incident Recorded', currentStatusId: 1,
+      recordedAt: '2026-12-27T04:00:00.000Z',
+      linkedDisaster: { disasterId: 8, disasterName: 'River flood' },
+    };
+    mockGetDisasterStatuses.mockResolvedValue({ count: 0, items: [] });
+    mockGetIncidents.mockResolvedValue({
+      count: 3,
+      items: [
+        report,
+        { ...report, incidentId: 35, name: 'Pending flood', linkedDisaster: null },
+        { ...report, incidentId: 36, name: 'Rejected flood', currentStatus: 'Rejected' },
+      ],
+    });
+    render(<CivilianIncidentProgressScreen actor={CIVILIAN_ACTOR} />);
+    await screen.findByText('No active disasters reported.');
+    fireEvent.press(screen.getByText('Incident Progress'));
+    expect(await screen.findByText('Linked flood')).toBeTruthy();
+    expect(screen.getByText('Verified')).toBeTruthy();
+    expect(screen.queryByText('Pending flood')).toBeNull();
+    expect(screen.queryByText('Rejected flood')).toBeNull();
+  });
+
+  it('requires an explicit changed selection on each assignment before saving', async () => {
+    const assignment = {
+      teamAllocationId: 44, allocationId: 3, incidentId: 101, incidentName: 'Bridge rescue',
+      description: null, disasterType: 'Flood', severityLevel: 'High', severityNo: 3,
+      severityColor: null, allocationStatus: 'Active' as const, location: null,
+      currentTeamStatusId: 5, currentTeamStatus: 'On Scene',
+      incidentStatusId: 6, incidentStatus: 'In Progress',
+      assignedAt: '2026-12-22T04:40:00.000Z', recordedAt: '2026-12-22T04:30:00.000Z',
+    };
+    mockGetResponderAssignments.mockResolvedValue({
+      count: 2, items: [assignment, { ...assignment, teamAllocationId: 45, allocationId: 4 }],
+    });
+    mockGetStatusTypes.mockResolvedValue({
+      count: 3,
+      items: [
+        { id: 5, name: 'On Scene', scope: 'Team', isActive: true },
+        { id: 6, name: 'In Progress', scope: 'Team', isActive: true },
+        { id: 8, name: 'Resolved', scope: 'Team', isActive: true },
+      ],
+    });
+    render(<ResponderAssignmentsScreen actor={RESPONDER_ACTOR} />);
+    const actions = () => screen.getAllByRole('button', { name: 'Save Operational Status' });
+    const teamActions = () => screen.getAllByRole('button', { name: 'Update My Team Status' });
+    const options = await screen.findAllByRole('button', { name: 'Resolved' });
+    expect(actions()[0]).toBeDisabled();
+    expect(teamActions()[0]).toBeDisabled();
+    fireEvent.press(actions()[0]);
+    expect(mockUpdateIncidentStatus).not.toHaveBeenCalled();
+    fireEvent.press(options[0]);
+    expect(actions()[0]).toBeEnabled();
+    expect(teamActions()[0]).toBeEnabled();
+    expect(actions()[1]).toBeDisabled();
+    expect(teamActions()[1]).toBeDisabled();
+    fireEvent.press(screen.getAllByRole('button', { name: 'In Progress' })[0]);
+    expect(actions()[0]).toBeDisabled();
+    expect(teamActions()[0]).toBeEnabled();
+  });
 });

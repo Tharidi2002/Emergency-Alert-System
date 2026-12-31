@@ -6,6 +6,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SeverityDistributionChart } from '../src/components/reports/AnalyticsCharts';
 import { ReportsAnalyticsScreen } from '../src/screens/reports';
 import { downloadReportExport, getAnalyticsDashboard } from '../src/services/reportsApi';
 import { saveBlobFile } from '../src/utils/fileDownload';
@@ -273,5 +274,21 @@ describe('ReportsAnalyticsScreen', () => {
         'Report generated (dmeas-summary-report-2026-12-23.csv), but direct CSV file download is only supported in the web browser.',
       ),
     ).toBeTruthy();
+  });
+
+  it('uses the same severity fallback for chart segments and keys and honours explicit colours', () => {
+    const counts = { disasterCount: 1, incidentCount: 0, sharePercent: 25 };
+    render(
+      <SeverityDistributionChart items={[
+        { ...counts, levelNo: 1, severity: 'Low', color: null },
+        { ...counts, levelNo: 2, severity: 'Medium', color: '  ' },
+        { ...counts, levelNo: 3, severity: 'High', color: null },
+        { ...counts, levelNo: 4, severity: 'Critical', color: '#123456' },
+      ]} />,
+    );
+    ['#2563EB', '#D97706', '#DC2626', '#123456'].forEach((backgroundColor, index) => {
+      expect(screen.getByTestId(`severity-segment-${index + 1}`)).toHaveStyle({ backgroundColor });
+      expect(screen.getByTestId(`severity-key-${index + 1}`)).toHaveStyle({ backgroundColor });
+    });
   });
 });

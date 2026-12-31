@@ -62,6 +62,22 @@ function isPublicActiveDisaster(disaster: DisasterStatusOverview): boolean {
   return !CLOSED_OR_REJECTED_STATUSES.has(disaster.displayStatus.trim().toLowerCase());
 }
 
+// M01 verifies by linking the report. Keep the original status in storage.
+function civilianStatus(status: string, linked: boolean): string {
+  return linked && status.trim().toLowerCase() === 'incident recorded' ? 'Verified' : status;
+}
+
+function asCivilianDisaster<T extends DisasterStatusOverview>(item: T): T {
+  return {
+    ...item,
+    displayStatus: civilianStatus(item.displayStatus, item.linkedIncidentCount > 0),
+  };
+}
+
+function asCivilianReport<T extends IncidentListItem | IncidentProgressDetail>(item: T): T {
+  return { ...item, currentStatus: civilianStatus(item.currentStatus, item.linkedDisaster != null) };
+}
+
 function isPublicVerifiedIncident(incident: IncidentListItem): boolean {
   return !HIDDEN_PUBLIC_INCIDENT_STATUSES.has(incident.currentStatus.trim().toLowerCase());
 }
@@ -105,7 +121,7 @@ export function CivilianIncidentProgressScreen({
           search: searchQuery.trim() || undefined,
           severity: severityFilter === 'All' ? undefined : severityFilter,
         });
-        setDisasters(res.items.filter(isPublicActiveDisaster));
+        setDisasters(res.items.filter(isPublicActiveDisaster).map(asCivilianDisaster));
       } catch (err) {
         if (!silent) {
           setDisasters([]);
@@ -130,7 +146,7 @@ export function CivilianIncidentProgressScreen({
           search: searchQuery.trim() || undefined,
           severity: severityFilter === 'All' ? undefined : severityFilter,
         });
-        setIncidents(res.items.filter(isPublicVerifiedIncident));
+        setIncidents(res.items.map(asCivilianReport).filter(isPublicVerifiedIncident));
       } catch (err) {
         if (!silent) {
           setIncidents([]);
@@ -156,7 +172,7 @@ export function CivilianIncidentProgressScreen({
           search: searchQuery.trim() || undefined,
           severity: severityFilter === 'All' ? undefined : severityFilter,
         });
-        setMyReports(res.items);
+        setMyReports(res.items.map(asCivilianReport));
       } catch (err) {
         if (!silent) {
           setMyReports([]);
@@ -190,12 +206,12 @@ export function CivilianIncidentProgressScreen({
     }
     if (selectedDisaster) {
       void getDisasterStatusById(selectedDisaster.disasterId)
-        .then((detail) => setSelectedDisaster(detail))
+        .then((detail) => setSelectedDisaster(asCivilianDisaster(detail)))
         .catch(() => undefined);
     }
     if (selectedIncident) {
       void getIncidentProgress(selectedIncident.incidentId, actor)
-        .then((detail) => setSelectedIncident(detail))
+        .then((detail) => setSelectedIncident(asCivilianReport(detail)))
         .catch(() => undefined);
     }
   }, [
@@ -215,7 +231,7 @@ export function CivilianIncidentProgressScreen({
 
     try {
       const detail = await getDisasterStatusById(disasterId);
-      setSelectedDisaster(detail);
+      setSelectedDisaster(asCivilianDisaster(detail));
     } catch {
       setSelectedDisaster(null);
     } finally {
@@ -228,7 +244,7 @@ export function CivilianIncidentProgressScreen({
 
     try {
       const detail = await getIncidentProgress(incidentId, actor);
-      setSelectedIncident(detail);
+      setSelectedIncident(asCivilianReport(detail));
     } catch {
       setSelectedIncident(null);
     } finally {
@@ -281,7 +297,10 @@ export function CivilianIncidentProgressScreen({
           >
             <View className="flex-row flex-wrap items-start justify-between gap-2">
               <Text className="text-sm font-bold text-slate-800">{incident.name}</Text>
-              <StatusBadge label={incident.status} tone={getStatusBadgeTone(incident.status)} />
+              <StatusBadge
+                label={civilianStatus(incident.status, true)}
+                tone={getStatusBadgeTone(civilianStatus(incident.status, true))}
+              />
             </View>
             <Text className="mt-1 text-xs text-slate-500">
               Severity: {incident.severityLevel} | Tap to track response progress {'->'}
