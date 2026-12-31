@@ -19,6 +19,7 @@ import {
   getResponderAssignments,
   getStatusTypes,
   updateIncidentStatus,
+  updateTeamAllocationStatus,
 } from '../../services/api';
 import type {
   IncidentProgressDetail,
@@ -28,6 +29,7 @@ import type {
 import {
   formatCoordinates,
   getErrorMessage,
+  getSeverityColor,
   getStatusBadgeTone,
 } from '../../utils/statusFormatters';
 import type { RoleStatusScreenProps } from './AdminStatusDashboardScreen';
@@ -188,6 +190,51 @@ export function ResponderAssignmentsScreen({
     }
   };
 
+  const saveTeamDispatchStatus = async (
+    item: ResponderAssignmentItem,
+    currentTeamStatusId: number | null,
+  ): Promise<void> => {
+    const statusId = pickedStatus[item.incidentId];
+    if (!statusId || statusId === currentTeamStatusId) {
+      setFeedback({ kind: 'error', message: 'Select a different team dispatch status first.' });
+      return;
+    }
+
+    const noteText = notesMap[item.incidentId]?.trim() || undefined;
+    setSaving(true);
+    setFeedback(null);
+
+    try {
+      const result = await updateTeamAllocationStatus(
+        item.teamAllocationId,
+        { statusId, notes: noteText },
+        actor,
+      );
+      setFeedback({
+        kind: 'success',
+        message: `Team assignment #${item.teamAllocationId}: ${result.previousStatus ?? 'None'} -> ${result.newStatus}`,
+      });
+      setNotesMap((prev) => ({ ...prev, [item.incidentId]: '' }));
+      setPickedStatus((prev) => {
+        const next = { ...prev };
+        delete next[item.incidentId];
+        return next;
+      });
+      await loadAssignments(true);
+      if (selectedIncident?.incidentId === item.incidentId) {
+        const refreshed = await getIncidentProgress(item.incidentId, actor);
+        setSelectedIncident(refreshed);
+      }
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        message: getErrorMessage(err, 'Failed to update team dispatch status.'),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const completedCount = assignments.filter((item) => isIncidentClosed(item)).length;
   const activeCount = assignments.filter(
     (item) => !isIncidentClosed(item) && !isDeploymentInactive(item),
@@ -307,13 +354,22 @@ export function ResponderAssignmentsScreen({
               </View>
             ) : (
               assignments.map((item) => {
-                const currentStatusMatch = teamStatuses.find(
+                const currentTeamStatusMatch = teamStatuses.find(
+                  (st) =>
+                    st.id === item.currentTeamStatusId ||
+                    st.name.trim().toLowerCase() === item.currentTeamStatus.trim().toLowerCase(),
+                );
+                const currentIncidentStatusMatch = teamStatuses.find(
                   (st) => st.name.trim().toLowerCase() === item.incidentStatus.trim().toLowerCase(),
                 );
-                const currentStatusId = currentStatusMatch?.id ?? null;
-                const chosenId = pickedStatus[item.incidentId] ?? currentStatusId ?? undefined;
-                const canSave =
-                  !saving && chosenId !== undefined && chosenId !== currentStatusId;
+                const currentTeamStatusId =
+                  currentTeamStatusMatch?.id ?? item.currentTeamStatusId ?? null;
+                const currentIncidentStatusId = currentIncidentStatusMatch?.id ?? null;
+                const chosenId = pickedStatus[item.incidentId] ?? currentTeamStatusId ?? undefined;
+                const canSaveTeam =
+                  !saving && chosenId !== undefined && chosenId !== currentTeamStatusId;
+                const canSaveIncident =
+                  !saving && chosenId !== undefined && chosenId !== currentIncidentStatusId;
                 const noteValue = notesMap[item.incidentId] ?? '';
                 const isSelected = selectedIncident?.incidentId === item.incidentId;
                 const incidentClosed = isIncidentClosed(item);
@@ -347,7 +403,7 @@ export function ResponderAssignmentsScreen({
                       </View>
                       <View className="flex-row flex-wrap items-center gap-1.5">
                         <StatusBadge
-                          customBackground={item.severityColor || '#475569'}
+                          customBackground={getSeverityColor(item.severityLevel, item.severityColor)}
                           label={item.severityLevel}
                         />
                         <StatusBadge
@@ -431,12 +487,26 @@ export function ResponderAssignmentsScreen({
                           <View className="mt-1 flex-row flex-wrap gap-2">
                             <Pressable
                               accessibilityRole="button"
-                              className={`rounded-lg bg-alertOrange px-3.5 py-2 ${
-                                canSave ? '' : 'opacity-50'
+                              className={`rounded-lg bg-cobalt px-3.5 py-2 ${
+                                canSaveTeam ? '' : 'opacity-50'
                               }`}
-                              disabled={!canSave}
+                              disabled={!canSaveTeam}
                               onPress={() =>
-                                void saveOperationalStatus(item.incidentId, currentStatusId)
+                                void saveTeamDispatchStatus(item, currentTeamStatusId)
+                              }
+                            >
+                              <Text className="text-xs font-bold text-white">
+                                {saving ? 'Updating...' : 'Update My Team Status'}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              className={`rounded-lg bg-alertOrange px-3.5 py-2 ${
+                                canSaveIncident ? '' : 'opacity-50'
+                              }`}
+                              disabled={!canSaveIncident}
+                              onPress={() =>
+                                void saveOperationalStatus(item.incidentId, currentIncidentStatusId)
                               }
                             >
                               <Text className="text-xs font-bold text-white">

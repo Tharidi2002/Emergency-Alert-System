@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 import type { DisasterStatusOverview } from '../../types/status';
-import { formatCoordinates, getStatusBadgeTone } from '../../utils/statusFormatters';
+import { formatCoordinates, getStatusBadgeTone , getSeverityColor } from '../../utils/statusFormatters';
 import { StatusBadge } from '../StatusBadge';
 
 interface DisasterCardProps {
@@ -36,7 +36,7 @@ export function DisasterCard({
         </View>
         <View className="flex-row flex-wrap items-center gap-1.5">
           <StatusBadge
-            customBackground={disaster.severityColor || '#475569'}
+            customBackground={getSeverityColor(disaster.severityLevel, disaster.severityColor)}
             label={disaster.severityLevel}
           />
           <StatusBadge

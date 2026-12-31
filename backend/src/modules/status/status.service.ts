@@ -173,6 +173,7 @@ interface AllocationLookupRow extends mysql.RowDataPacket {
 }
 
 interface TeamAllocationLookupRow extends mysql.RowDataPacket {
+  AllocationStatus?: string | null;
   ParentDisasterStatusName?: string | null;
   TA_ID: number;
   AL_ID: number;
@@ -194,6 +195,14 @@ interface StatusNameRow extends mysql.RowDataPacket {
 }
 
 const CLOSED_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled', 'rejected']);
+const INACTIVE_TEAM_STATUS_NAMES = new Set([
+  'closed',
+  'resolved',
+  'completed',
+  'cancelled',
+  'rejected',
+  'released',
+]);
 const DISASTER_CLOSURE_STATUS_NAMES = new Set(['closed', 'resolved', 'completed', 'cancelled']);
 
 const STATUS_PRIORITY_ORDER = [
@@ -209,10 +218,19 @@ const STATUS_PRIORITY_ORDER = [
   'en route',
   'en_route',
   'assigned',
+  'accepted',
+  'under control',
+  'contained',
+  'stabilized',
+  'monitoring',
   'verified',
+  'under review',
+  'pending verification',
   'reported',
+  'incident recorded',
   'pending',
   'open',
+  'standby',
 ];
 
 function formatDate(value: Date | string): string {
@@ -525,6 +543,7 @@ export async function listDisasterStatuses(
 }
 
 const NON_PUBLIC_INCIDENT_STATUSES = new Set([
+  'incident recorded',
   'reported',
   'pending',
   'pending verification',
@@ -533,8 +552,12 @@ const NON_PUBLIC_INCIDENT_STATUSES = new Set([
   'cancelled',
 ]);
 
-function isHiddenFromPublic(statusName: string): boolean {
-  return NON_PUBLIC_INCIDENT_STATUSES.has(statusName.trim().toLowerCase());
+function isHiddenFromPublic(statusName: string, isLinkedToDisaster = false): boolean {
+  const key = statusName.trim().toLowerCase();
+  if (key === 'incident recorded' && isLinkedToDisaster) {
+    return false;
+  }
+  return NON_PUBLIC_INCIDENT_STATUSES.has(key);
 }
 
 async function getDisasterStatusHistory(
@@ -844,7 +867,7 @@ export async function listIncidents(
       if (
         actor.role === 'Civilian' &&
         filters.recordedBy === undefined &&
-        isHiddenFromPublic(item.currentStatus)
+        isHiddenFromPublic(item.currentStatus, item.linkedDisaster !== null)
       ) {
         return false;
       }
@@ -889,7 +912,14 @@ async function getIncidentStatusHistory(
 async function getIncidentTeamStatusHistory(
   incidentId: number,
   hideInternalUserIds: boolean,
+  authorityTypeId?: number,
 ): Promise<TeamStatusHistoryItem[]> {
+  const conditions = ['ia.IN_ID = ?'];
+  const params: SqlParam[] = [incidentId];
+  if (authorityTypeId !== undefined) {
+    conditions.push('officer_ui.AuthorityTypeID = ?');
+    params.push(authorityTypeId);
+  }
   const rows = await executeReadQuery<TeamStatusHistoryRow[]>(
     `SELECT
        tsh.TSH_ID,
@@ -903,10 +933,11 @@ async function getIncidentTeamStatusHistory(
      INNER JOIN team_allocation ta ON tsh.TA_ID = ta.TA_ID
      INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
      INNER JOIN status_types st ON tsh.ST_ID = st.ST_ID
+     LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
      LEFT JOIN user_info ui ON tsh.ChangedBy = ui.U_ID
-     WHERE ia.IN_ID = ?
+     WHERE ${conditions.join(' AND ')}
      ORDER BY tsh.TA_ID ASC, tsh.ChangedAt ASC, tsh.TSH_ID ASC`,
-    [incidentId],
+    params,
   );
 
   const lastStatusByTeam = new Map<number, string>();
@@ -970,8 +1001,27 @@ export async function getIncidentProgressById(
     throw new HttpError(404, `Incident ${incidentId} not found.`);
   }
   const recordedBy = Number((incident as unknown as { RecordedBy?: number }).RecordedBy);
-  if (isCivilian && isHiddenFromPublic(incident.CurrentStatusName) && recordedBy !== actor.userId) {
+  if (
+    isCivilian &&
+    isHiddenFromPublic(incident.CurrentStatusName, incident.DI_ID !== null) &&
+    recordedBy !== actor.userId
+  ) {
     throw new HttpError(403, 'You do not have permission to view this incident report.');
+  }
+
+  let officerAuthorityTypeId: number | undefined;
+  if (actor.role === 'Government_Officer') {
+    if (actor.authorityTypeId === undefined) {
+      throw new HttpError(403, 'Government officer account has no verified authority membership.');
+    }
+    officerAuthorityTypeId = actor.authorityTypeId;
+  }
+
+  const allocConditions = ['ia.IN_ID = ?'];
+  const allocParams: SqlParam[] = [incidentId];
+  if (officerAuthorityTypeId !== undefined) {
+    allocConditions.push('officer_ui.AuthorityTypeID = ?');
+    allocParams.push(officerAuthorityTypeId);
   }
 
   const [allocations, history, teamHistory] = await Promise.all([
@@ -988,13 +1038,14 @@ export async function getIncidentProgressById(
        FROM incident_allocation ia
        INNER JOIN team_allocation ta ON ia.AL_ID = ta.AL_ID
        INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
+       LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
        LEFT JOIN user_info ui ON ta.AllocatedTo = ui.U_ID
-       WHERE ia.IN_ID = ?
+       WHERE ${allocConditions.join(' AND ')}
        ORDER BY ta.AddedAt DESC`,
-      [incidentId],
+      allocParams,
     ),
     getIncidentStatusHistory(incidentId, isCivilian),
-    getIncidentTeamStatusHistory(incidentId, isCivilian),
+    getIncidentTeamStatusHistory(incidentId, isCivilian, officerAuthorityTypeId),
   ]);
 
   return {
@@ -1104,6 +1155,7 @@ export async function updateIncidentOperationalStatus(
            ta.TA_ID,
            ta.AL_ID,
            ia.IN_ID,
+           ia.AllocationStatus,
            ta.AllocatedTo,
            ta.CurrentStatusID,
            st.StatusName AS CurrentStatusName,
@@ -1122,15 +1174,21 @@ export async function updateIncidentOperationalStatus(
         );
       }
       if (isClosedStatusName(targetStatus.name)) {
-        const otherActiveTeams = assignmentRows.filter(
-          (row) =>
-            Number(row.TA_ID) !== Number(assignment.TA_ID) &&
-            !isClosedStatusName(row.CurrentStatusName),
-        );
+        const otherActiveTeams = assignmentRows.filter((row) => {
+          if (Number(row.TA_ID) === Number(assignment.TA_ID)) {
+            return false;
+          }
+          const teamStatusKey = (row.CurrentStatusName ?? '').trim().toLowerCase();
+          const allocStatusKey = (row.AllocationStatus ?? '').trim().toLowerCase();
+          return (
+            !INACTIVE_TEAM_STATUS_NAMES.has(teamStatusKey) &&
+            !INACTIVE_TEAM_STATUS_NAMES.has(allocStatusKey)
+          );
+        });
         if (otherActiveTeams.length > 0) {
           throw new HttpError(
             409,
-            `Cannot mark incident as ${targetStatus.name} while ${otherActiveTeams.length} other assigned response team(s) are still active. Update your own team dispatch status instead.`,
+            `Cannot mark incident as ${targetStatus.name} while ${otherActiveTeams.length} other assigned response team(s) are still active. Use "Update My Team Status" to complete your own assignment first.`,
           );
         }
       }

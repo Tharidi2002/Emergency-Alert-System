@@ -51,7 +51,7 @@ const mockUpdateDisasterStatus = jest.mocked(updateDisasterStatus);
 
 void createStatusType;
 void updateStatusTypeState;
-void updateTeamAllocationStatus;
+const mockUpdateTeamAllocationStatus = jest.mocked(updateTeamAllocationStatus);
 
 const ADMIN_ACTOR: ActorSession = {
   userId: 7,
@@ -254,6 +254,54 @@ describe('Module 04 Dedicated Role Screens', () => {
         'Incident #101: In Progress -> Resolved | Parent disaster #10 is now "Eligible for Closure"',
       ),
     ).toBeTruthy();
+  });
+
+  it('allows a responder to update their own team dispatch status independently without closing a shared incident', async () => {
+    mockGetResponderAssignments.mockResolvedValue({
+      count: 1,
+      items: [
+        {
+          teamAllocationId: 5,
+          allocationId: 2,
+          incidentId: 101,
+          incidentName: 'Bridge Submerged',
+          description: 'Rescue boat needed',
+          disasterType: 'Flood',
+          severityLevel: 'High',
+          severityNo: 3,
+          severityColor: null,
+          incidentStatusId: 4,
+          incidentStatus: 'In Progress',
+          allocationStatus: 'Active',
+          currentTeamStatusId: 5,
+          currentTeamStatus: 'On Scene',
+          assignedAt: '2026-12-22T04:40:00.000Z',
+          recordedAt: '2026-12-22T04:30:00.000Z',
+          location: { longitude: 79.8612, latitude: 6.9271 },
+        },
+      ],
+    });
+    mockUpdateTeamAllocationStatus.mockResolvedValue({
+      entityType: 'team_allocation',
+      entityId: 5,
+      previousStatus: 'On Scene',
+      newStatus: 'Resolved',
+      changedByUserId: 42,
+      changedAt: '2026-12-22T05:05:00.000Z',
+    });
+
+    render(<ResponderAssignmentsScreen actor={RESPONDER_ACTOR} />);
+
+    expect(await screen.findByText('Update My Team Status')).toBeTruthy();
+    fireEvent.press(screen.getByText('Resolved'));
+    fireEvent.press(screen.getByText('Update My Team Status'));
+
+    expect(await screen.findByText('Team assignment #5: On Scene -> Resolved')).toBeTruthy();
+    expect(mockUpdateTeamAllocationStatus).toHaveBeenCalledWith(
+      5,
+      { statusId: 8, notes: undefined },
+      RESPONDER_ACTOR,
+    );
   });
 
   it('CivilianIncidentProgressScreen displays read-only incident progress with no write controls', async () => {

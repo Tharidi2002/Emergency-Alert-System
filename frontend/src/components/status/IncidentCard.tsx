@@ -3,6 +3,7 @@ import type { IncidentListItem } from '../../types/status';
 import {
   formatCoordinates,
   formatTimestamp,
+  getSeverityColor,
   getStatusBadgeTone,
 } from '../../utils/statusFormatters';
 import { StatusBadge } from '../StatusBadge';
@@ -38,7 +39,7 @@ export function IncidentCard({
         </View>
         <View className="flex-row flex-wrap items-center gap-1.5">
           <StatusBadge
-            customBackground={incident.severityColor || '#475569'}
+            customBackground={getSeverityColor(incident.severityLevel, incident.severityColor)}
             label={incident.severityLevel}
           />
           <StatusBadge

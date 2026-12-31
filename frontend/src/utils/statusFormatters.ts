@@ -75,3 +75,27 @@ export function getStatusBadgeTone(statusName: string, eligibleForClosure = fals
   }
   return 'info';
 }
+
+export function getSeverityColor(
+  severityLevel: string | null | undefined,
+  severityColor?: string | null,
+): string {
+  const explicit = severityColor?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const key = (severityLevel ?? '').trim().toLowerCase();
+  if (key.includes('critical') || key.includes('extreme') || key.includes('severe') || key.includes('catastrophic')) {
+    return '#991B1B';
+  }
+  if (key.includes('high') || key.includes('major')) {
+    return '#DC2626';
+  }
+  if (key.includes('medium') || key.includes('moderate')) {
+    return '#D97706';
+  }
+  if (key.includes('low') || key.includes('minor')) {
+    return '#2563EB';
+  }
+  return '#475569';
+}

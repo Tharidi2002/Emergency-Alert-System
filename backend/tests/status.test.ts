@@ -801,4 +801,161 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
       expect.objectContaining({ actionCode: 'status.type.create', targetId: '12' }),
     );
   });
+
+  it('hides unlinked Incident Recorded reports from other civilians, allows Released peers on closure, and scopes officer incident progress', async () => {
+    // Unlinked 'Incident Recorded' report is blocked (403) for another civilian
+    mockExecuteReadQuery.mockResolvedValueOnce(
+      asRows([
+        {
+          IN_ID: 301,
+          Name: 'Unverified Landslide',
+          Description: 'Private report',
+          RecordedBy: 88,
+          RecordedAt: '2026-12-28T05:00:00.000Z',
+          ViewedAt: null,
+          TypeName: 'Landslide',
+          Level_Name: 'High',
+          Level_No: 3,
+          Color: '#DC2626',
+          StatusID: 1,
+          CurrentStatusName: 'Incident Recorded',
+          DI_ID: null,
+          DisasterName: null,
+          Longitude: 80.1,
+          Latitude: 7.1,
+        },
+      ]),
+    );
+    const hiddenRes = await request(app)
+      .get('/api/status/incidents/301')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(hiddenRes.status).toBe(403);
+
+    // Linked 'Incident Recorded' report (M01 verified via disaster_incidents) IS visible to civilians
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            IN_ID: 302,
+            Name: 'Verified Bridge Flood',
+            Description: 'Linked to disaster',
+            RecordedBy: 88,
+            RecordedAt: '2026-12-28T05:10:00.000Z',
+            ViewedAt: '2026-12-28T05:15:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusID: 1,
+            CurrentStatusName: 'Incident Recorded',
+            DI_ID: 10,
+            DisasterName: 'Kelani River Flood',
+            Longitude: 79.86,
+            Latitude: 6.92,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]));
+    const linkedRes = await request(app)
+      .get('/api/status/incidents/302')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(linkedRes.status).toBe(200);
+
+    // Government_Officer without authorityTypeId is blocked (403) from incident progress
+    mockExecuteReadQuery.mockResolvedValueOnce(
+      asRows([
+        {
+          IN_ID: 302,
+          Name: 'Verified Bridge Flood',
+          Description: 'Linked to disaster',
+          RecordedBy: 88,
+          RecordedAt: '2026-12-28T05:10:00.000Z',
+          ViewedAt: null,
+          TypeName: 'Flood',
+          Level_Name: 'High',
+          Level_No: 3,
+          Color: '#DC2626',
+          StatusID: 4,
+          CurrentStatusName: 'In Progress',
+          DI_ID: 10,
+          DisasterName: 'Kelani River Flood',
+          Longitude: 79.86,
+          Latitude: 6.92,
+        },
+      ]),
+    );
+    const officerNoAuth = await request(app)
+      .get('/api/status/incidents/302')
+      .set('Authorization', authHeader(25, 'Government_Officer'));
+    expect(officerNoAuth.status).toBe(403);
+
+    // Responder CAN close incident when the other assigned team is Released
+    const mockQueryRead = jest.fn();
+    const mockQueryWrite = jest.fn().mockResolvedValue(asResultHeader());
+    const tx: TransactionExecutor = {
+      queryRead: mockQueryRead,
+      queryWrite: mockQueryWrite,
+    };
+    mockRunInTransaction.mockImplementation(async (work) => work(tx));
+
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            IN_ID: 101,
+            Name: 'Bridge Submerged',
+            Description: null,
+            RecordedAt: '2026-12-22T04:30:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusID: 4,
+            CurrentStatusName: 'In Progress',
+            DI_ID: 10,
+            DisasterName: 'Kelani River Flood',
+            Longitude: 79.8612,
+            Latitude: 6.9271,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 6, StatusName: 'Resolved', StatusScope: 'Team', IsActive: 1 }]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            TA_ID: 5,
+            AL_ID: 2,
+            IN_ID: 101,
+            AllocationStatus: 'Active',
+            AllocatedTo: 42,
+            CurrentStatusID: 5,
+            CurrentStatusName: 'On Scene',
+            OfficerAuthorityTypeId: null,
+          },
+          {
+            TA_ID: 6,
+            AL_ID: 3,
+            IN_ID: 101,
+            AllocationStatus: 'Released',
+            AllocatedTo: 43,
+            CurrentStatusID: 5,
+            CurrentStatusName: 'On Scene',
+            OfficerAuthorityTypeId: null,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(asRows([{ DI_ID: 10, DirectStatusName: 'Active' }]))
+      .mockResolvedValueOnce(asRows([{ StatusName: 'Resolved' }]));
+
+    const allowedClose = await request(app)
+      .patch('/api/status/incidents/101/status')
+      .set('Authorization', authHeader(42, 'Emergency_Team'))
+      .send({ statusId: 6, notes: 'All active teams finished' });
+    expect(allowedClose.status).toBe(200);
+    expect(allowedClose.body.newStatus).toBe('Resolved');
+  });
 });
