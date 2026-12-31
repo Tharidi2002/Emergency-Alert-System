@@ -25,6 +25,11 @@ const mockUsers = new Map<
   { U_ID: number; Username: string; UserType: UserRole; AuthorityTypeID: number | null }
 >();
 
+const mockRecordAuditEvent = jest.fn().mockResolvedValue(undefined);
+jest.mock('../src/modules/module07/audit/audit.service', () => ({
+  recordAuditEvent: (...args: unknown[]) => mockRecordAuditEvent(...args),
+}));
+
 jest.mock('../src/modules/module07/auth/auth.repository', () => ({
   findActiveUserById: async (id: number) => mockUsers.get(id) ?? null,
 }));
@@ -677,5 +682,123 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
 
     const reused = await request(app).get(`/api/status/stream?ticket=${ticketRes.body.ticket}`);
     expect(reused.status).toBe(401);
+  });
+
+  it('blocks a responder from closing an incident while another assigned team is still active and audits status updates', async () => {
+    const mockQueryRead = jest.fn();
+    const mockQueryWrite = jest.fn().mockResolvedValue(asResultHeader());
+    const tx: TransactionExecutor = {
+      queryRead: mockQueryRead,
+      queryWrite: mockQueryWrite,
+    };
+    mockRunInTransaction.mockImplementation(async (work) => work(tx));
+
+    mockQueryRead
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            IN_ID: 101,
+            Name: 'Bridge Submerged',
+            Description: null,
+            RecordedAt: '2026-12-22T04:30:00.000Z',
+            TypeName: 'Flood',
+            Level_Name: 'High',
+            Level_No: 3,
+            Color: '#DC2626',
+            StatusID: 4,
+            CurrentStatusName: 'In Progress',
+            DI_ID: 10,
+            DisasterName: 'Kelani River Flood',
+            Longitude: 79.8612,
+            Latitude: 6.9271,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        asRows([{ ST_ID: 6, StatusName: 'Resolved', StatusScope: 'Team', IsActive: 1 }]),
+      )
+      .mockResolvedValueOnce(
+        asRows([
+          {
+            TA_ID: 5,
+            AL_ID: 2,
+            IN_ID: 101,
+            AllocatedTo: 42,
+            CurrentStatusID: 5,
+            CurrentStatusName: 'On Scene',
+            OfficerAuthorityTypeId: null,
+          },
+          {
+            TA_ID: 6,
+            AL_ID: 2,
+            IN_ID: 101,
+            AllocatedTo: 43,
+            CurrentStatusID: 5,
+            CurrentStatusName: 'On Scene',
+            OfficerAuthorityTypeId: null,
+          },
+        ]),
+      );
+
+    const blockedClose = await request(app)
+      .patch('/api/status/incidents/101/status')
+      .set('Authorization', authHeader(42, 'Emergency_Team'))
+      .send({ statusId: 6 });
+
+    expect(blockedClose.status).toBe(409);
+    expect(blockedClose.body.error).toContain('other assigned response team');
+    expect(mockQueryWrite).not.toHaveBeenCalled();
+
+    // No-op allocation status update is rejected with 409
+    mockQueryRead.mockResolvedValueOnce(
+      asRows([
+        {
+          AL_ID: 2,
+          IN_ID: 101,
+          U_ID: 19,
+          AllocationStatus: 'Active',
+          OfficerAuthorityTypeId: 3,
+          IncidentStatusName: 'In Progress',
+          ParentDisasterStatusName: 'Open',
+        },
+      ]),
+    );
+    const noopAlloc = await request(app)
+      .patch('/api/status/allocations/2/status')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3))
+      .send({ allocationStatus: 'Active' });
+    expect(noopAlloc.status).toBe(409);
+
+    // Closed incident locks allocation status update with 409
+    mockQueryRead.mockResolvedValueOnce(
+      asRows([
+        {
+          AL_ID: 2,
+          IN_ID: 101,
+          U_ID: 19,
+          AllocationStatus: 'Active',
+          OfficerAuthorityTypeId: 3,
+          IncidentStatusName: 'Resolved',
+          ParentDisasterStatusName: 'Open',
+        },
+      ]),
+    );
+    const lockedAlloc = await request(app)
+      .patch('/api/status/allocations/2/status')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3))
+      .send({ allocationStatus: 'Released' });
+    expect(lockedAlloc.status).toBe(409);
+
+    // Audit logging fires on valid status creation
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
+    mockExecuteWriteQuery.mockResolvedValueOnce(asResultHeader(12, 1));
+    const created = await request(app)
+      .post('/api/status/types')
+      .set('Authorization', authHeader(7, 'Administrator'))
+      .send({ name: 'Standby', scope: 'Team' });
+    expect(created.status).toBe(201);
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ actionCode: 'status.type.create', targetId: '12' }),
+    );
   });
 });

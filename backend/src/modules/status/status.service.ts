@@ -163,6 +163,8 @@ interface AuthorityAllocationRow extends mysql.RowDataPacket {
 }
 
 interface AllocationLookupRow extends mysql.RowDataPacket {
+  IncidentStatusName?: string | null;
+  ParentDisasterStatusName?: string | null;
   AL_ID: number;
   IN_ID: number;
   U_ID: number;
@@ -171,6 +173,7 @@ interface AllocationLookupRow extends mysql.RowDataPacket {
 }
 
 interface TeamAllocationLookupRow extends mysql.RowDataPacket {
+  ParentDisasterStatusName?: string | null;
   TA_ID: number;
   AL_ID: number;
   IN_ID: number;
@@ -692,6 +695,12 @@ export async function updateDisasterStatus(
     }
 
     const targetStatus = await resolveActiveStatusType(tx, statusId, ['Administrator']);
+    if (disaster.DirectStatusId !== null && Number(disaster.DirectStatusId) === targetStatus.id) {
+      throw new HttpError(
+        409,
+        `Disaster #${disasterId} already has status "${targetStatus.name}".`,
+      );
+    }
 
     const linkedIncidentRows = await tx.queryRead<StatusNameRow[]>(
       `SELECT st.StatusName
@@ -1102,15 +1111,28 @@ export async function updateIncidentOperationalStatus(
          FROM team_allocation ta
          INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
          INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
-         WHERE ia.IN_ID = ? AND ta.AllocatedTo = ?`,
-        [incidentId, actor.userId],
+         WHERE ia.IN_ID = ?`,
+        [incidentId],
       );
-      const assignment = assignmentRows[0];
+      const assignment = assignmentRows.find((row) => Number(row.AllocatedTo) === actor.userId);
       if (!assignment) {
         throw new HttpError(
           403,
           'Responders can only update operational status for incidents assigned to their team.',
         );
+      }
+      if (isClosedStatusName(targetStatus.name)) {
+        const otherActiveTeams = assignmentRows.filter(
+          (row) =>
+            Number(row.TA_ID) !== Number(assignment.TA_ID) &&
+            !isClosedStatusName(row.CurrentStatusName),
+        );
+        if (otherActiveTeams.length > 0) {
+          throw new HttpError(
+            409,
+            `Cannot mark incident as ${targetStatus.name} while ${otherActiveTeams.length} other assigned response team(s) are still active. Update your own team dispatch status instead.`,
+          );
+        }
       }
       matchedTeamAllocationId = Number(assignment.TA_ID);
     }
@@ -1374,15 +1396,43 @@ export async function updateAllocationStatus(
          ia.IN_ID,
          ia.U_ID,
          ia.AllocationStatus,
-         ui.AuthorityTypeID AS OfficerAuthorityTypeId
+         ui.AuthorityTypeID AS OfficerAuthorityTypeId,
+         inc_st.StatusName AS IncidentStatusName,
+         dst.StatusName AS ParentDisasterStatusName
        FROM incident_allocation ia
+       INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
+       INNER JOIN status_types inc_st ON i.StatusID = inc_st.ST_ID
+       LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
+       LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
+       LEFT JOIN status_types dst ON d.StatusID = dst.ST_ID
        LEFT JOIN user_info ui ON ia.U_ID = ui.U_ID
-       WHERE ia.AL_ID = ?`,
+       WHERE ia.AL_ID = ? AND i.IsDeleted = 0`,
       [allocationId],
     );
     const allocation = rows[0];
     if (!allocation) {
       throw new HttpError(404, `Allocation ${allocationId} not found.`);
+    }
+    if (allocation.IncidentStatusName && isClosedStatusName(allocation.IncidentStatusName)) {
+      throw new HttpError(
+        409,
+        `Incident is already ${allocation.IncidentStatusName}. Allocation status can no longer be changed.`,
+      );
+    }
+    if (
+      allocation.ParentDisasterStatusName &&
+      isDisasterClosureStatusName(allocation.ParentDisasterStatusName)
+    ) {
+      throw new HttpError(
+        409,
+        `Parent disaster is already ${allocation.ParentDisasterStatusName}. Allocation status can no longer be changed.`,
+      );
+    }
+    if (allocation.AllocationStatus === allocationStatus) {
+      throw new HttpError(
+        409,
+        `Allocation #${allocationId} already has status "${allocationStatus}".`,
+      );
     }
 
     if (actor.role === 'Government_Officer') {
@@ -1434,14 +1484,18 @@ export async function updateTeamAllocationStatus(
          ta.CurrentStatusID,
          st.StatusName AS CurrentStatusName,
          officer_ui.AuthorityTypeID AS OfficerAuthorityTypeId,
-         inc_st.StatusName AS IncidentStatusName
+         inc_st.StatusName AS IncidentStatusName,
+         dst.StatusName AS ParentDisasterStatusName
        FROM team_allocation ta
        INNER JOIN incident_allocation ia ON ta.AL_ID = ia.AL_ID
        INNER JOIN incidents i ON ia.IN_ID = i.IN_ID
        INNER JOIN status_types inc_st ON i.StatusID = inc_st.ST_ID
        INNER JOIN status_types st ON ta.CurrentStatusID = st.ST_ID
+       LEFT JOIN disaster_incidents di ON i.IN_ID = di.IN_ID
+       LEFT JOIN disasters d ON di.DI_ID = d.DI_ID
+       LEFT JOIN status_types dst ON d.StatusID = dst.ST_ID
        LEFT JOIN user_info officer_ui ON ia.U_ID = officer_ui.U_ID
-       WHERE ta.TA_ID = ?`,
+       WHERE ta.TA_ID = ? AND i.IsDeleted = 0`,
       [teamAllocationId],
     );
     const teamAllocation = rows[0];
@@ -1455,6 +1509,15 @@ export async function updateTeamAllocationStatus(
       throw new HttpError(
         409,
         `Incident is already ${teamAllocation.IncidentStatusName}. Team dispatch status can no longer be changed.`,
+      );
+    }
+    if (
+      teamAllocation.ParentDisasterStatusName &&
+      isDisasterClosureStatusName(teamAllocation.ParentDisasterStatusName)
+    ) {
+      throw new HttpError(
+        409,
+        `Parent disaster is already ${teamAllocation.ParentDisasterStatusName}. Team dispatch status can no longer be changed.`,
       );
     }
 
@@ -1488,6 +1551,12 @@ export async function updateTeamAllocationStatus(
           : ['Administrator', 'Authorities', 'Team'];
 
     const targetStatus = await resolveActiveStatusType(tx, input.statusId, allowedScopes);
+    if (Number(teamAllocation.CurrentStatusID) === targetStatus.id) {
+      throw new HttpError(
+        409,
+        `Team allocation #${teamAllocationId} already has status "${targetStatus.name}".`,
+      );
+    }
 
     await tx.queryWrite(
       `UPDATE team_allocation

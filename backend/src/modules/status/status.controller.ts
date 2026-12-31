@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { attachActorContext, type ActorContext, type RequestWithActor } from '../../middlewares/roleContext';
+import { writeAudit } from '../../services/currentUser';
 import { HttpError } from '../../utils/httpError';
 import {
   broadcastStatusChange,
@@ -180,6 +181,13 @@ export async function postStatusType(
       entityId: created.id,
       changedAt: new Date().toISOString(),
     });
+    await writeAudit(request, {
+      actionCode: 'status.type.create',
+      targetType: 'status_type',
+      targetId: String(created.id),
+      description: `Created status type "${created.name}" (${created.scope}).`,
+      metadata: { name: created.name, scope: created.scope, isActive: created.isActive },
+    });
     response.status(201).json(created);
   } catch (error) {
     next(error);
@@ -203,6 +211,13 @@ export async function patchStatusTypeState(
       entityType: 'status_type',
       entityId: updated.id,
       changedAt: new Date().toISOString(),
+    });
+    await writeAudit(request, {
+      actionCode: 'status.type.toggle',
+      targetType: 'status_type',
+      targetId: String(updated.id),
+      description: `Set status type "${updated.name}" active=${updated.isActive}.`,
+      metadata: { name: updated.name, scope: updated.scope, isActive: updated.isActive },
     });
     response.status(200).json(updated);
   } catch (error) {
@@ -273,6 +288,13 @@ export async function patchDisasterStatus(
       entityType: 'disaster',
       entityId: result.entityId,
       changedAt: result.changedAt,
+    });
+    await writeAudit(request, {
+      actionCode: 'status.disaster.update',
+      targetType: 'disaster',
+      targetId: String(result.entityId),
+      description: `Updated disaster #${result.entityId} status from ${result.previousStatus ?? 'Unassigned'} to ${result.newStatus}.`,
+      metadata: { previousStatus: result.previousStatus, newStatus: result.newStatus },
     });
     response.status(200).json(result);
   } catch (error) {
@@ -355,6 +377,13 @@ export async function patchIncidentStatus(
       entityId: result.entityId,
       changedAt: result.changedAt,
     });
+    await writeAudit(request, {
+      actionCode: 'status.incident.update',
+      targetType: 'incident',
+      targetId: String(result.entityId),
+      description: `Updated incident #${result.entityId} status from ${result.previousStatus ?? 'Unassigned'} to ${result.newStatus}.`,
+      metadata: { previousStatus: result.previousStatus, newStatus: result.newStatus },
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);
@@ -425,6 +454,13 @@ export async function patchAllocationStatus(
       entityId: result.entityId,
       changedAt: result.changedAt,
     });
+    await writeAudit(request, {
+      actionCode: 'status.allocation.update',
+      targetType: 'allocation',
+      targetId: String(result.entityId),
+      description: `Updated allocation #${result.entityId} status from ${result.previousStatus ?? 'Unassigned'} to ${result.newStatus}.`,
+      metadata: { previousStatus: result.previousStatus, newStatus: result.newStatus },
+    });
     response.status(200).json(result);
   } catch (error) {
     next(error);
@@ -448,6 +484,13 @@ export async function patchTeamAllocationStatus(
       entityType: 'team_allocation',
       entityId: result.entityId,
       changedAt: result.changedAt,
+    });
+    await writeAudit(request, {
+      actionCode: 'status.team_allocation.update',
+      targetType: 'team_allocation',
+      targetId: String(result.entityId),
+      description: `Updated team dispatch #${result.entityId} status from ${result.previousStatus ?? 'Unassigned'} to ${result.newStatus}.`,
+      metadata: { previousStatus: result.previousStatus, newStatus: result.newStatus },
     });
     response.status(200).json(result);
   } catch (error) {

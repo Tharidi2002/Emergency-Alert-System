@@ -632,6 +632,7 @@ const CLOSED_ALLOCATION_STATUSES = new Set([
   'completed',
   'resolved',
   'closed',
+  'released',
   'cancelled',
   'rejected',
 ]);

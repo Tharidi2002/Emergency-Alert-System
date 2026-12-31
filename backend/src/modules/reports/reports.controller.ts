@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { ActorContext, RequestWithActor } from '../../middlewares/roleContext';
+import { writeAudit } from '../../services/currentUser';
 import { HttpError } from '../../utils/httpError';
 import { buildCsvContent, buildPdfBuffer, buildReportTable } from './reports.export';
 import { getAnalyticsDashboard } from './reports.service';
@@ -176,6 +177,13 @@ export async function exportCsvReport(
       'Content-Disposition',
       `attachment; filename="dmeas-${reportType}-report-${dateStamp}.csv"`,
     );
+    await writeAudit(request, {
+      actionCode: 'reports.export.csv',
+      targetType: 'report',
+      targetId: reportType,
+      description: `Exported ${reportType} CSV report (${table.rows.length} rows).`,
+      metadata: { reportType, rowCount: table.rows.length, filters },
+    });
     response.status(200).send(csv);
   } catch (error) {
     next(error);
@@ -204,6 +212,13 @@ export async function exportPdfReport(
       'Content-Disposition',
       `attachment; filename="dmeas-${reportType}-report-${dateStamp}.pdf"`,
     );
+    await writeAudit(request, {
+      actionCode: 'reports.export.pdf',
+      targetType: 'report',
+      targetId: reportType,
+      description: `Exported ${reportType} PDF report (${table.rows.length} rows).`,
+      metadata: { reportType, rowCount: table.rows.length, filters },
+    });
     response.status(200).send(pdf);
   } catch (error) {
     next(error);

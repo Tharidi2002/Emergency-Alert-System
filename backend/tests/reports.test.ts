@@ -10,6 +10,11 @@ const mockUsers = new Map<
   { U_ID: number; Username: string; UserType: UserRole; AuthorityTypeID: number | null }
 >();
 
+const mockRecordAuditEvent = jest.fn().mockResolvedValue(undefined);
+jest.mock('../src/modules/module07/audit/audit.service', () => ({
+  recordAuditEvent: (...args: unknown[]) => mockRecordAuditEvent(...args),
+}));
+
 jest.mock('../src/modules/module07/auth/auth.repository', () => ({
   findActiveUserById: async (id: number) => mockUsers.get(id) ?? null,
 }));
@@ -307,6 +312,12 @@ describe('Reporting and Analytics API (/api/reports)', () => {
       .buffer(true);
     expect(pdfRes.status).toBe(200);
     expect(pdfRes.body.toString('utf8', 0, 8)).toBe('%PDF-1.4');
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ actionCode: 'reports.export.csv', targetId: 'resources' }),
+    );
+    expect(mockRecordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ actionCode: 'reports.export.pdf', targetId: 'resources' }),
+    );
   });
 
   it('returns 404 with a clear message when no records match export criteria', async () => {
