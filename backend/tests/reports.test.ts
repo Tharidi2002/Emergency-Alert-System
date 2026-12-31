@@ -554,4 +554,28 @@ describe('Reporting and Analytics API (/api/reports)', () => {
     expect(incidents).toContain("DATE_FORMAT(MIN(dispatch_event.ChangedAt), '%Y-%m-%dT%H:%i:%sZ')");
     expect(disasters).toContain("DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ')");
   });
+
+  it('counts one previously deployed team after two releases, without making it active', async () => {
+    const released = { ...SAMPLE_ALLOCATIONS[0], AllocationStatus: 'Released', HadDeployment: 1 };
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([
+        released, { ...released, TA_ID: 702, AL_ID: 502 },
+        { ...released, TA_ID: 703, AL_ID: 503, AllocatedTo: 43, HadDeployment: 0 },
+      ]))
+      .mockResolvedValueOnce(asRows([{ ...SAMPLE_REGISTERED_TEAMS[0], ActiveNow: 0 }]));
+    const res = await request(app).get('/api/reports/resources')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    expect(res.body.resources).toMatchObject({
+      deployedTeams: 1, currentlyDeployedTeams: 0, availableTeams: 1,
+      utilisationRatePercent: 100, releasedDispatches: 3, activeDispatches: 0,
+      byAuthority: [{ deployedTeams: 1, currentlyDeployedTeams: 0 }],
+    });
+    const [query] = mockExecuteReadQuery.mock.calls[2];
+    expect(query).toContain('prior_event.TA_ID = ta.TA_ID');
+    expect(query).toContain("'on scene'");
+    expect(query).toContain("'dispatched'");
+  });
 });

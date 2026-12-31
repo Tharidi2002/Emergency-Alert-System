@@ -1023,4 +1023,90 @@ describe('M04 Complete Status Monitoring API (/api/status)', () => {
     expect(sql).toContain('ST_Y(ST_SRID(d.Location, 0)) AS Latitude');
     expect(sql).toContain("DATE_FORMAT(d.EventCreatedAt, '%Y-%m-%dT%H:%i:%sZ') AS EventCreatedAt");
   });
+
+  it('applies the timeline authority rule to the incident list, including released assignments', async () => {
+    mockExecuteReadQuery.mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/incidents?disasterId=5')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    const [sql, params] = mockExecuteReadQuery.mock.calls[0];
+    expect(sql).toContain('own_ia.IN_ID = i.IN_ID AND own_ui.AuthorityTypeID = ?');
+    expect(sql).not.toContain('own_ia.AllocationStatus');
+    expect(params).toEqual([3, 5]);
+  });
+
+  it('rejects unscoped officer lists before reading any incident data', async () => {
+    const res = await request(app).get('/api/status/incidents')
+      .set('Authorization', authHeader(19, 'Government_Officer'));
+    expect(res.status).toBe(403);
+    expect(mockExecuteReadQuery).not.toHaveBeenCalled();
+  });
+
+  it('only offers linked timelines allocated to the officer authority', async () => {
+    const linked = {
+      DI_ID: 5, IN_ID: 8, IncidentName: 'Flood', StatusName: 'On Scene',
+      RecordedAt: '2026-12-01T12:00:00Z', Level_Name: 'High', Color: null,
+    };
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([{
+        DI_ID: 5, DisasterName: 'Storm', DirectStatusId: null, DirectStatusName: null,
+        EventCreatedAt: linked.RecordedAt, Level_No: 3, Longitude: null, Latitude: null,
+      }]))
+      .mockResolvedValueOnce(asRows([
+        { ...linked, CanViewTimeline: 1 },
+        { ...linked, IN_ID: 12, CanViewTimeline: 0 },
+      ]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/disasters/5')
+      .set('Authorization', authHeader(19, 'Government_Officer', 3));
+    expect(res.status).toBe(200);
+    expect(res.body.incidents).toMatchObject([{ incidentId: 8 }]);
+    const [sql, params] = mockExecuteReadQuery.mock.calls[1];
+    expect(sql).toContain('own_ui.AuthorityTypeID = ?');
+    expect(params).toEqual([3, 5]);
+  });
+
+  const report = {
+    IN_ID: 14, RecordedBy: 99, RecordedAt: '2026-12-30T19:28:37Z',
+    Name: 'Cyclone', StatusID: 4, CurrentStatusName: 'Verified', DI_ID: 3,
+    DisasterName: 'Wind', Level_No: 3, Longitude: null, Latitude: null,
+  };
+
+  it('returns only safe attachment metadata for the original civilian reporter', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([report]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([
+        { FileName: 'folder/scene.png', FileType: 'Image', MimeType: 'image/png',
+          UploadStatus: 'Uploaded', FilePath: 'private' },
+        { FileName: 'clip.MP4', FileType: 'Video', MimeType: null, UploadStatus: 'Failed' },
+      ]));
+    const res = await request(app).get('/api/status/incidents/14')
+      .set('Authorization', authHeader(99, 'Civilian'));
+    expect(res.status).toBe(200);
+    expect(res.body.attachments).toEqual([
+      { name: 'scene.png', type: 'Image', format: 'PNG', status: 'Uploaded' },
+      { name: 'clip.MP4', type: 'Video', format: 'MP4', status: 'Failed' },
+    ]);
+    const [sql, params] = mockExecuteReadQuery.mock.calls[4];
+    expect(sql).toContain('i.RecordedBy = ? AND a.UploadedBy = ? AND i.IsDeleted = 0');
+    expect(sql).not.toContain('FilePath');
+    expect(params).toEqual([14, 99, 99]);
+    expect(mockExecuteWriteQuery).not.toHaveBeenCalled();
+  });
+
+  it('does not read other civilian attachments even for a public incident', async () => {
+    mockExecuteReadQuery
+      .mockResolvedValueOnce(asRows([report]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]))
+      .mockResolvedValueOnce(asRows([]));
+    const res = await request(app).get('/api/status/incidents/14')
+      .set('Authorization', authHeader(88, 'Civilian'));
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('attachments');
+    expect(mockExecuteReadQuery).toHaveBeenCalledTimes(4);
+  });
 });

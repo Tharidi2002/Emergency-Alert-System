@@ -667,6 +667,7 @@ interface AllocationResourceRow extends mysql.RowDataPacket {
   TeamAddedAt: Date | string | null;
   TeamStatusName: string | null;
   IncidentStatusName: string;
+  HadDeployment: number;
   TeamCompletedAt: Date | string | null;
   IncidentResolvedAt: Date | string | null;
   RegionNames: string | null;
@@ -732,6 +733,16 @@ async function fetchResourceRawData(
          team_u.Username AS ResponderUsername,
          DATE_FORMAT(ta.AddedAt, '%Y-%m-%dT%H:%i:%sZ') AS TeamAddedAt,
          tst.StatusName AS TeamStatusName,
+         EXISTS (
+           SELECT 1 FROM team_allocation_status_history prior_event
+           INNER JOIN status_types prior_type ON prior_type.ST_ID = prior_event.ST_ID
+           WHERE prior_event.TA_ID = ta.TA_ID
+             AND (
+               (prior_type.StatusScope = 'Authorities' AND LOWER(prior_type.StatusName) = 'dispatched')
+               OR (prior_type.StatusScope = 'Team' AND LOWER(prior_type.StatusName)
+                 IN ('en route', 'on scene', 'in progress', 'resolved', 'completed'))
+             )
+         ) AS HadDeployment,
          inc_st.StatusName AS IncidentStatusName,
          (
            SELECT DATE_FORMAT(MIN(tsh.ChangedAt), '%Y-%m-%dT%H:%i:%sZ')
@@ -942,7 +953,14 @@ function buildResourceUtilisationReport(
       const isCompleted =
         !isReleasedOrCancelled && (CLOSED_STATUSES.has(teamStatusKey) || incidentClosed);
 
-      if (!isReleasedOrCancelled) {
+      // Keep recorded deployments in the historical count after release.
+      // A release without dispatch or field history is insufficient evidence.
+      const releasedAfterDeployment =
+        (allocStatusKey === 'released' || teamStatusKey === 'released') &&
+        !['cancelled', 'rejected'].includes(allocStatusKey) &&
+        !['cancelled', 'rejected'].includes(teamStatusKey) &&
+        Number(row.HadDeployment) === 1;
+      if (!isReleasedOrCancelled || releasedAfterDeployment) {
         deployedTeamIds.add(responderId);
         authEntry.deployedTeamIds.add(responderId);
       }

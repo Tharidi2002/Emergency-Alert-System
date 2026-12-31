@@ -82,6 +82,44 @@ function isPublicVerifiedIncident(incident: IncidentListItem): boolean {
   return !HIDDEN_PUBLIC_INCIDENT_STATUSES.has(incident.currentStatus.trim().toLowerCase());
 }
 
+function ReportAttachments({
+  files,
+}: {
+  files: NonNullable<IncidentProgressDetail['attachments']>;
+}): React.JSX.Element {
+  return (
+    <View className="mt-3.5 gap-2">
+      <Text className="text-xs font-extrabold uppercase tracking-wide text-cobalt">
+        Attachments ({files.length})
+      </Text>
+      {files.length === 0 ? (
+        <Text className="text-sm text-slate-500">No attachments recorded.</Text>
+      ) : null}
+      {files.map((file, index) => (
+        <View
+          className="flex-row flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3"
+          key={`${index}-${file.name}`}
+        >
+          <View className="min-w-[120px] flex-1">
+            <Text className="text-sm font-bold text-slate-800">{file.name}</Text>
+            <Text className="mt-0.5 text-xs text-slate-500">
+              {file.format ? `${file.type} (${file.format})` : file.type}
+            </Text>
+          </View>
+          <Text
+            className={`text-xs font-bold ${
+              file.status === 'Failed' ? 'text-red-700' :
+                file.status === 'Pending' ? 'text-amber-700' : 'text-emerald-700'
+            }`}
+          >
+            {file.status === 'Failed' ? 'Upload failed' : file.status}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function CivilianIncidentProgressScreen({
   actor,
 }: RoleStatusScreenProps): React.JSX.Element {
@@ -342,6 +380,10 @@ export function CivilianIncidentProgressScreen({
         Location: {formatCoordinates(selectedIncident.location)} | Reported:{' '}
         {formatTimestamp(selectedIncident.recordedAt)}
       </Text>
+
+      {activeTab === 'myReports' && selectedIncident.attachments ? (
+        <ReportAttachments files={selectedIncident.attachments} />
+      ) : null}
 
       <Text className="mb-1.5 mt-3.5 text-xs font-extrabold uppercase tracking-wide text-cobalt">
         Response Status

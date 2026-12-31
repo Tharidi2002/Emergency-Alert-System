@@ -51,6 +51,7 @@ interface DisasterRow extends mysql.RowDataPacket {
 }
 
 interface DisasterIncidentRow extends mysql.RowDataPacket {
+  CanViewTimeline?: number;
   DI_ID: number;
   IN_ID: number;
   IncidentName: string;
@@ -87,7 +88,15 @@ interface IncidentListRow extends mysql.RowDataPacket {
   Latitude: number | null;
 }
 
+interface ReportAttachmentRow extends mysql.RowDataPacket {
+  FileName: string;
+  FileType: 'Image' | 'Video' | 'Other';
+  MimeType: string | null;
+  UploadStatus: 'Pending' | 'Uploaded' | 'Failed';
+}
+
 interface IncidentDetailRow extends IncidentListRow {
+  RecordedBy: number;
   ViewedAt: Date | string | null;
 }
 
@@ -593,11 +602,28 @@ async function getDisasterStatusHistory(
   }));
 }
 
+// Use the same allocation rule on both entry points and the timeline itself.
+// A released allocation still grants access to its history.
+const OFFICER_INCIDENT_ACCESS = `EXISTS (
+  SELECT 1 FROM incident_allocation own_ia
+  JOIN user_info own_ui ON own_ui.U_ID = own_ia.U_ID
+  WHERE own_ia.IN_ID = i.IN_ID AND own_ui.AuthorityTypeID = ?
+)`;
+
+function officerScope(actor?: ActorContext): number | undefined {
+  if (actor?.role !== 'Government_Officer') return undefined;
+  if (actor.authorityTypeId == null) {
+    throw new HttpError(403, 'Government officer account has no verified authority membership.');
+  }
+  return actor.authorityTypeId;
+}
+
 export async function getDisasterStatusById(
   disasterId: number,
   actor?: ActorContext,
 ): Promise<DisasterStatusDetail> {
   const isCivilian = !actor || actor.role === 'Civilian';
+  const authorityId = officerScope(actor);
   const rows = await executeReadQuery<DisasterRow[]>(
     `SELECT
        d.DI_ID,
@@ -635,14 +661,15 @@ export async function getDisasterStatusById(
          sl.Level_Name,
          sl.Color,
          DATE_FORMAT(i.RecordedAt, '%Y-%m-%dT%H:%i:%sZ') AS RecordedAt,
-         i.RecordedBy
+         i.RecordedBy,
+         ${authorityId === undefined ? '1' : OFFICER_INCIDENT_ACCESS} AS CanViewTimeline
        FROM disaster_incidents di
        INNER JOIN incidents i ON di.IN_ID = i.IN_ID
        INNER JOIN status_types st ON i.StatusID = st.ST_ID
        INNER JOIN severity_levels sl ON i.SL_ID = sl.SL_ID
        WHERE di.DI_ID = ? AND i.IsDeleted = 0
        ORDER BY i.RecordedAt DESC`,
-      [disasterId],
+      authorityId === undefined ? [disasterId] : [authorityId, disasterId],
     ),
     getDisasterStatusHistory(disasterId, isCivilian),
   ]);
@@ -670,6 +697,8 @@ export async function getDisasterStatusById(
     linkedIncidentCount: incidentRows.length,
     incidents: incidentRows
       .filter((row) => {
+        // Derive the global disaster status above, then return only accessible links.
+        if (authorityId !== undefined) return Number(row.CanViewTimeline) === 1;
         if (!isCivilian) return true;
         const recordedBy = Number((row as unknown as { RecordedBy?: number }).RecordedBy);
         return (
@@ -798,6 +827,11 @@ export async function listIncidents(
   const conditions: string[] = ['i.IsDeleted = 0'];
   const params: SqlParam[] = [];
 
+  const authorityId = officerScope(actor);
+  if (authorityId !== undefined) {
+    conditions.push(OFFICER_INCIDENT_ACCESS);
+    params.push(authorityId);
+  }
   if (filters.disasterId !== undefined) {
     conditions.push('di.DI_ID = ?');
     params.push(filters.disasterId);
@@ -973,6 +1007,37 @@ async function getIncidentTeamStatusHistory(
   });
 }
 
+const REPORT_FORMATS = new Map([
+  ['image/jpeg', 'JPEG'], ['image/png', 'PNG'], ['image/webp', 'WEBP'],
+  ['image/gif', 'GIF'], ['image/heic', 'HEIC'], ['video/mp4', 'MP4'],
+  ['video/quicktime', 'MOV'], ['video/webm', 'WEBM'],
+]);
+
+async function readOwnAttachments(
+  incidentId: number,
+  userId: number,
+): Promise<NonNullable<IncidentProgressDetail['attachments']>> {
+  const rows = await executeReadQuery<ReportAttachmentRow[]>(
+    `SELECT a.FileName, a.FileType, a.MimeType, a.UploadStatus
+     FROM incident_attachments a
+     INNER JOIN incidents i ON i.IN_ID = a.IN_ID
+     WHERE a.IN_ID = ? AND i.RecordedBy = ? AND a.UploadedBy = ? AND i.IsDeleted = 0
+     ORDER BY a.UploadedAt, a.AT_ID`,
+    [incidentId, userId, userId],
+  );
+  return rows.map((row) => {
+    const name = row.FileName.split(/[?#]/)[0].split(/[\\/]/).pop()?.trim() || 'Attachment';
+    const mime = row.MimeType?.split(';')[0].trim().toLowerCase() ?? '';
+    const ext = name.match(/\.(png|jpe?g|webp|gif|heic|mp4|mov|webm)$/i)?.[1];
+    return {
+      name,
+      type: row.FileType,
+      format: REPORT_FORMATS.get(mime) ?? ext?.toUpperCase() ?? null,
+      status: row.UploadStatus,
+    };
+  });
+}
+
 export async function getIncidentProgressById(
   incidentId: number,
   actor?: ActorContext,
@@ -981,20 +1046,11 @@ export async function getIncidentProgressById(
     throw new HttpError(401, 'Authentication is required to view incident progress.');
   }
   const isCivilian = actor.role === 'Civilian';
-  const officerAuthorityTypeId =
-    actor.role === 'Government_Officer' ? actor.authorityTypeId : undefined;
-  if (actor.role === 'Government_Officer' && officerAuthorityTypeId == null) {
-    throw new HttpError(403, 'Government officer account has no verified authority membership.');
-  }
-
+  const officerAuthorityTypeId = officerScope(actor);
   const incidentConditions = ['i.IN_ID = ?', 'i.IsDeleted = 0'];
   const incidentParams: SqlParam[] = [incidentId];
   if (officerAuthorityTypeId !== undefined) {
-    incidentConditions.push(`EXISTS (
-      SELECT 1 FROM incident_allocation own_ia
-      JOIN user_info own_ui ON own_ui.U_ID = own_ia.U_ID
-      WHERE own_ia.IN_ID = i.IN_ID AND own_ui.AuthorityTypeID = ?
-    )`);
+    incidentConditions.push(OFFICER_INCIDENT_ACCESS);
     incidentParams.push(officerAuthorityTypeId);
   }
 
@@ -1030,7 +1086,7 @@ export async function getIncidentProgressById(
   if (!incident) {
     throw new HttpError(404, `Incident ${incidentId} not found.`);
   }
-  const recordedBy = Number((incident as unknown as { RecordedBy?: number }).RecordedBy);
+  const recordedBy = Number(incident.RecordedBy);
   if (
     isCivilian &&
     isHiddenFromPublic(incident.CurrentStatusName, incident.DI_ID !== null) &&
@@ -1046,7 +1102,7 @@ export async function getIncidentProgressById(
     allocParams.push(officerAuthorityTypeId);
   }
 
-  const [allocations, history, teamHistory] = await Promise.all([
+  const [allocations, history, teamHistory, attachments] = await Promise.all([
     executeReadQuery<IncidentAllocationRow[]>(
       `SELECT
          ta.TA_ID,
@@ -1068,6 +1124,9 @@ export async function getIncidentProgressById(
     ),
     getIncidentStatusHistory(incidentId, isCivilian, officerAuthorityTypeId),
     getIncidentTeamStatusHistory(incidentId, isCivilian, officerAuthorityTypeId),
+    isCivilian && recordedBy === actor.userId
+      ? readOwnAttachments(incidentId, actor.userId)
+      : undefined,
   ]);
 
   return {
@@ -1102,6 +1161,7 @@ export async function getIncidentProgressById(
     })),
     history,
     teamHistory,
+    ...(attachments !== undefined ? { attachments } : {}),
   };
 }
 

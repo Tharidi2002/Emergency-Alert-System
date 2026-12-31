@@ -150,6 +150,13 @@ export interface IncidentProgressDetail {
   allocations: IncidentAllocationItem[];
   history: IncidentHistoryItem[];
   teamHistory: TeamStatusHistoryItem[];
+  // Returned only to the reporting civilian. No storage identifiers or URLs.
+  attachments?: Array<{
+    name: string;
+    type: 'Image' | 'Video' | 'Other';
+    format: string | null;
+    status: 'Pending' | 'Uploaded' | 'Failed';
+  }>;
 }
 
 export interface ResponderAssignmentItem {

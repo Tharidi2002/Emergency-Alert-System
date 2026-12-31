@@ -577,4 +577,58 @@ describe('Module 04 Dedicated Role Screens', () => {
     expect(screen.getByText('2')).toBeTruthy();
     expect(screen.getByText('3')).toBeTruthy();
   });
+
+  it('shows non-interactive image and video metadata only under My Reports', async () => {
+    const report = {
+      incidentId: 14, name: 'Test cyclone', description: null, disasterType: 'Cyclone',
+      severityLevel: 'High', severityNo: 3, severityColor: null, location: null,
+      currentStatus: 'Verified', currentStatusId: 4, recordedAt: '2026-12-30T19:28:37Z',
+      linkedDisaster: { disasterId: 10, disasterName: 'Storm' },
+    };
+    mockGetDisasterStatuses.mockResolvedValue({ count: 0, items: [] });
+    mockGetIncidents.mockResolvedValue({ count: 1, items: [report] });
+    mockGetIncidentProgress.mockResolvedValue({
+      ...report, viewedAt: null, allocations: [], history: [], teamHistory: [],
+      attachments: [
+        { name: 'scene.png', type: 'Image', format: 'PNG', status: 'Uploaded' },
+        { name: 'rain.mp4', type: 'Video', format: 'MP4', status: 'Pending' },
+        { name: 'cyclone.jpg', type: 'Image', format: 'JPEG', status: 'Failed' },
+      ],
+    });
+    render(<CivilianIncidentProgressScreen actor={CIVILIAN_ACTOR} />);
+    await screen.findByText('No active disasters reported.');
+    fireEvent.press(screen.getByText('My Reports'));
+    fireEvent.press(await screen.findByText('Test cyclone'));
+    expect(await screen.findByText('Attachments (3)')).toBeTruthy();
+    for (const text of ['scene.png', 'Image (PNG)', 'Uploaded', 'Video (MP4)', 'Pending',
+      'rain.mp4', 'cyclone.jpg', 'Upload failed']) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button', { name: /scene.png|rain.mp4/ })).toBeNull();
+    fireEvent.press(screen.getByText('Incident Progress'));
+    fireEvent.press(await screen.findByText('Test cyclone'));
+    expect(await screen.findByText('Awaiting emergency team deployment.')).toBeTruthy();
+    expect(screen.queryByText('scene.png')).toBeNull();
+  });
+
+  it('shows an empty attachment state without blocking the report timeline', async () => {
+    const report = {
+      incidentId: 17, name: 'Flood report', description: null, disasterType: 'Flood',
+      severityLevel: 'High', severityNo: 3, severityColor: null, location: null,
+      currentStatus: 'Incident Recorded', currentStatusId: 1,
+      recordedAt: '2026-12-30T19:28:37Z', linkedDisaster: null,
+    };
+    mockGetDisasterStatuses.mockResolvedValue({ count: 0, items: [] });
+    mockGetIncidents.mockResolvedValue({ count: 1, items: [report] });
+    mockGetIncidentProgress.mockResolvedValue({
+      ...report, viewedAt: null, allocations: [], history: [], teamHistory: [], attachments: [],
+    });
+    render(<CivilianIncidentProgressScreen actor={CIVILIAN_ACTOR} />);
+    await screen.findByText('No active disasters reported.');
+    fireEvent.press(screen.getByText('My Reports'));
+    fireEvent.press(await screen.findByText('Flood report'));
+    expect(await screen.findByText('No attachments recorded.')).toBeTruthy();
+    expect(screen.getByText('Awaiting emergency team deployment.')).toBeTruthy();
+  });
 });

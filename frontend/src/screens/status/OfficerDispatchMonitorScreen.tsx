@@ -286,6 +286,7 @@ export function OfficerDispatchMonitorScreen({
   };
 
   const openIncident = async (incidentId: number): Promise<void> => {
+    setSelectedIncident(null);
     setIncidentLoading(true);
     setFeedback(null);
 
@@ -337,10 +338,10 @@ export function OfficerDispatchMonitorScreen({
       title={selectedDisaster.disasterName}
     >
       <Text className="mb-1.5 mt-2 text-xs font-extrabold uppercase tracking-wide text-cobalt">
-        Linked Incidents ({selectedDisaster.incidents.length})
+        Incidents for Your Authority ({selectedDisaster.incidents.length})
       </Text>
       {selectedDisaster.incidents.length === 0 ? (
-        <Text className="text-sm text-slate-500">No linked incidents recorded.</Text>
+        <Text className="text-sm text-slate-500">No incidents linked to this disaster are assigned to your authority.</Text>
       ) : (
         selectedDisaster.incidents.map((incident) => (
           <Pressable
@@ -728,7 +729,7 @@ export function OfficerDispatchMonitorScreen({
                   </View>
                 ) : incidents.length === 0 ? (
                   <View className="rounded-xl border border-slate-200 bg-white p-5">
-                    <Text className="text-base font-bold text-cobalt">No incidents found.</Text>
+                    <Text className="text-base font-bold text-cobalt">No matching incidents for your authority.</Text>
                   </View>
                 ) : (
                   incidents.map((incident) => (
