@@ -14,6 +14,9 @@ import { CreateDisasterScreen } from './src/screens/CreateDisasterScreen';
 import { ManageDisastersScreen } from './src/screens/ManageDisastersScreen';
 import { NewReportsScreen } from './src/screens/NewReportsScreen';
 import { ReportIncidentScreen } from './src/screens/ReportIncidentScreen';
+import { StatusMonitoringScreen } from './src/screens/StatusMonitoringScreen';
+import { ReportsAnalyticsScreen } from './src/screens/reports';
+import type { ActorSession } from './src/types/status';
 import LoginScreen from './src/module07/screens/LoginScreen';
 import RegisterCustomerScreen, {
   RegisterCustomerData,
@@ -376,6 +379,17 @@ export default function App(): React.JSX.Element {
   }, []);
 
   // Chooses the page to show.
+  const actorSession: ActorSession | null = session
+    ? {
+        userId: session.user.userId,
+        role: session.user.role,
+        displayName:
+          [profile?.firstName, profile?.lastName].filter(Boolean).join(' ') ||
+          session.user.username,
+        authorityTypeId: session.user.authorityTypeId ?? undefined,
+      }
+    : null;
+
   const renderPage = (): React.JSX.Element => {
     // Pages from the sidebar. A page opens only if it is in this user's own menu.
     // The backend also checks who may use each page.
@@ -399,9 +413,13 @@ export default function App(): React.JSX.Element {
         case 'communication':
           return <CommunicationScreen />;
 
-        // ADD YOUR PAGE HERE. The first 2 steps are in src/navigation/menuConfig.ts.
-        // case 'your-key':
-        //   return <YourScreen currentUser={session.user} />;
+        // Module 4: disaster status monitoring
+        case 'status-monitoring':
+          return <StatusMonitoringScreen actor={actorSession!} />;
+
+        // Module 6: reporting and analytics
+        case 'reports-analytics':
+          return <ReportsAnalyticsScreen actor={actorSession!} />;
       }
     }
 

@@ -16,6 +16,8 @@ export type MenuKey =
   | 'manage-disasters'
   | 'create-disaster'
   | 'report-incident'
+  | 'status-monitoring'
+  | 'reports-analytics'
   | 'emergency-locations'
   | 'response-team-locations'
   | 'communication'
@@ -63,6 +65,20 @@ const MENU: MenuItem[] = [
     label: 'Report an incident',
     icon: require('../../assets/icons/siren.png'),
     roles: ['Administrator', 'Civilian'],
+  },
+  // Module 4: disaster status monitoring
+  {
+    key: 'status-monitoring',
+    label: 'Status monitoring',
+    icon: require('../../assets/icons/activity.png'),
+    roles: EVERYONE,
+  },
+  // Module 6: reporting and analytics
+  {
+    key: 'reports-analytics',
+    label: 'Reports & analytics',
+    icon: require('../../assets/icons/clipboard-list.png'),
+    roles: ['Administrator', 'Government_Officer'],
   },
   // Module 5: maps and locations
   {

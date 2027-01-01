@@ -2,7 +2,6 @@ import type { ErrorRequestHandler } from 'express';
 import { env } from '../config/env';
 
 export const errorHandler: ErrorRequestHandler = (error, _request, response, _next): void => {
-  console.error(error);
   const statusCode =
     typeof error === 'object' &&
     error !== null &&
@@ -10,6 +9,10 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
     typeof error.statusCode === 'number'
       ? error.statusCode
       : 500;
+
+  if (statusCode >= 500) {
+    console.error(error);
+  }
 
   response.status(statusCode).json({
     error:

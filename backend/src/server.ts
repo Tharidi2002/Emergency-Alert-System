@@ -7,6 +7,7 @@ import {
   attachCommunicationSocket,
   closeCommunicationSocket,
 } from './modules/communication/communication.socket';
+import { closeAllStatusStreams } from './modules/status/status.events';
 
 const server = createServer(app);
 attachCommunicationSocket(server);
@@ -22,6 +23,7 @@ function shutdown(): void {
   }
   isShuttingDown = true;
 
+  closeAllStatusStreams();
   closeCommunicationSocket(() => {
     void closeDatabase().catch((databaseError: unknown) => {
       console.error('Failed to close the MySQL pool cleanly.', databaseError);
