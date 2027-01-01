@@ -3,6 +3,8 @@ import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { app } from '../src/app';
 import { closeDatabase, executeDatabaseQuery } from '../src/config/db';
 import { env } from '../src/config/env';
+import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
+import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -10,7 +12,13 @@ jest.mock('../src/config/db', () => ({
   executeDatabaseQuery: jest.fn(),
 }));
 
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+  findActiveUserById: jest.fn(),
+}));
+
 const mockExecuteDatabaseQuery = jest.mocked(executeDatabaseQuery);
+const mockFindActiveUserById = jest.mocked(findActiveUserById);
 
 function createMockRow(values: Record<string, string | number | Date | null>): RowDataPacket {
   return {
@@ -37,6 +45,7 @@ describe('M08 communication route contract', () => {
 
   beforeEach(() => {
     env.NODE_ENV = 'development';
+    mockFindActiveUserById.mockResolvedValue(createActiveTestUser(7));
   });
 
   afterEach(() => {
@@ -61,7 +70,9 @@ describe('M08 communication route contract', () => {
         }),
       ]);
 
-    const response = await request(app).get('/api/m08/disasters/1/chat');
+    const response = await request(app)
+      .get('/api/m08/disasters/1/chat')
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -82,7 +93,9 @@ describe('M08 communication route contract', () => {
       .mockResolvedValueOnce([]);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const response = await request(app).get('/api/m08/disasters/1/chat');
+    const response = await request(app)
+      .get('/api/m08/disasters/1/chat')
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: 'Chat room was not found for this disaster.' });
@@ -96,7 +109,9 @@ describe('M08 communication route contract', () => {
     mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    const response = await request(app).get('/api/m08/disasters/999/chat');
+    const response = await request(app)
+      .get('/api/m08/disasters/999/chat')
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({ error: 'Referenced communication resource was not found.' });
@@ -123,7 +138,7 @@ describe('M08 communication route contract', () => {
 
     const response = await request(app)
       .post('/api/m08/devices')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ deviceToken: token, platform: 'Web' });
 
     expect(response.status).toBe(201);
@@ -158,7 +173,7 @@ describe('M08 communication route contract', () => {
 
     const response = await request(app)
       .delete('/api/m08/devices/21')
-      .set('X-Dev-User-Id', '7');
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(204);
     expect(mockExecuteDatabaseQuery.mock.calls[1][0]).toBe(
@@ -171,7 +186,7 @@ describe('M08 communication route contract', () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const response = await request(app)
       .post('/api/m08/devices')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ deviceToken: 'invalid-platform-token', platform: 'Desktop' });
 
     expect(response.status).toBe(400);
@@ -197,7 +212,7 @@ describe('M08 communication route contract', () => {
 
     const response = await request(app)
       .post('/api/m08/devices')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ deviceToken: token, platform: 'Web' });
 
     expect(response.status).toBe(409);

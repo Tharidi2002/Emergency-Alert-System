@@ -1,4 +1,4 @@
-import { apiClient } from '../src/services/api';
+import { apiClient } from '../src/module07/services/api';
 import {
   getAnnouncements,
   getChatHistory,
@@ -8,7 +8,7 @@ import {
   sendChatMessage,
 } from '../src/services/communicationApi';
 
-jest.mock('../src/services/api', () => ({
+jest.mock('../src/module07/services/api', () => ({
   apiClient: {
     get: jest.fn(),
     post: jest.fn(),

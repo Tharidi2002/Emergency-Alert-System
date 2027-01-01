@@ -2,6 +2,8 @@ import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import type { RowDataPacket } from 'mysql2/promise';
 import { executeDatabaseQuery } from '../src/config/db';
+import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
+import { createActiveTestUser, createTestAccessToken } from './helpers/authentication';
 import {
   attachCommunicationSocket,
   closeCommunicationSocket,
@@ -9,7 +11,6 @@ import {
   publishChatMessage,
   publishNotification,
 } from '../src/modules/communication/communication.socket';
-import { env } from '../src/config/env';
 import type {
   AnnouncementResponse,
   ChatMessageResponse,
@@ -19,6 +20,11 @@ import type {
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
   executeDatabaseQuery: jest.fn(),
+}));
+
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+  findActiveUserById: jest.fn(),
 }));
 
 jest.mock('socket.io', () => ({
@@ -32,8 +38,8 @@ jest.mock('socket.io', () => ({
 }));
 
 const mockExecuteDatabaseQuery = jest.mocked(executeDatabaseQuery);
+const mockFindActiveUserById = jest.mocked(findActiveUserById);
 const mockServerConstructor = jest.mocked(Server);
-const originalNodeEnv = env.NODE_ENV;
 
 interface FakeIoServer {
   use: jest.Mock;
@@ -54,7 +60,7 @@ function createDbRow(values: Record<string, string | number | Date | null>): Row
 function createFakeSocket(): { socket: Socket; callbacks: FakeSocketCallbacks } {
   const callbacks: FakeSocketCallbacks = {};
   const socket = {
-    handshake: { auth: { devUserId: 7 } },
+    handshake: { auth: { accessToken: createTestAccessToken(7) } },
     data: {},
     on: jest.fn((event: string, callback: FakeSocketCallbacks[string]) => {
       callbacks[event] = callback;
@@ -84,13 +90,12 @@ describe('M08 Socket.IO communication server', () => {
   afterEach(() => {
     closeCommunicationSocket(() => undefined);
     mockExecuteDatabaseQuery.mockReset();
+    mockFindActiveUserById.mockReset();
     mockServerConstructor.mockClear();
-    env.NODE_ENV = originalNodeEnv;
   });
 
-  it('authenticates a development socket identity against the users table', async () => {
-    env.NODE_ENV = 'development';
-    mockExecuteDatabaseQuery.mockResolvedValueOnce([createDbRow({ U_ID: 7 })]);
+  it('authenticates the verified bearer token against the active user account', async () => {
+    mockFindActiveUserById.mockResolvedValue(createActiveTestUser(7));
     const httpServer = createServer();
     attachCommunicationSocket(httpServer);
     const fakeIo = getFakeIo();
@@ -100,16 +105,12 @@ describe('M08 Socket.IO communication server', () => {
     getAuthenticationMiddleware(fakeIo)(socket, next);
     await new Promise<void>((resolve) => setImmediate(resolve));
 
-    expect(mockExecuteDatabaseQuery).toHaveBeenCalledWith(
-      'SELECT U_ID FROM users WHERE U_ID = ? LIMIT 1',
-      [7],
-    );
+    expect(mockFindActiveUserById).toHaveBeenCalledWith(7);
     expect(socket.data.userId).toBe(7);
     expect(next).toHaveBeenCalledWith();
   });
 
   it('joins each authenticated socket to only its server-derived user room', () => {
-    env.NODE_ENV = 'development';
     attachCommunicationSocket(createServer());
     const { socket } = createFakeSocket();
     socket.data.userId = 7;
@@ -120,7 +121,6 @@ describe('M08 Socket.IO communication server', () => {
   });
 
   it('rejoins the server-derived user room on a new connection', () => {
-    env.NODE_ENV = 'development';
     attachCommunicationSocket(createServer());
     const connectionHandler = getConnectionHandler(getFakeIo());
     const first = createFakeSocket();
@@ -135,23 +135,22 @@ describe('M08 Socket.IO communication server', () => {
     expect(second.socket.join).toHaveBeenCalledWith('user:7');
   });
 
-  it('rejects socket connections when development identity is missing or disabled', async () => {
-    env.NODE_ENV = 'production';
+  it('rejects socket connections when the bearer token is missing', async () => {
     const httpServer = createServer();
     attachCommunicationSocket(httpServer);
     const next = jest.fn();
     const { socket } = createFakeSocket();
+    socket.handshake.auth = {};
 
     getAuthenticationMiddleware(getFakeIo())(socket, next);
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(next).toHaveBeenCalledWith(new Error('Unauthorized'));
-    expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
+    expect(mockFindActiveUserById).not.toHaveBeenCalled();
   });
 
-  it('rejects a development identity that does not belong to an existing user', async () => {
-    env.NODE_ENV = 'development';
-    mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
+  it('rejects a bearer token when its account is no longer active', async () => {
+    mockFindActiveUserById.mockResolvedValue(null);
     attachCommunicationSocket(createServer());
     const next = jest.fn();
     const { socket } = createFakeSocket();
@@ -163,7 +162,6 @@ describe('M08 Socket.IO communication server', () => {
   });
 
   it('joins only a room backed by the requested existing disaster', async () => {
-    env.NODE_ENV = 'development';
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ DI_ID: 5 })])
       .mockResolvedValueOnce([

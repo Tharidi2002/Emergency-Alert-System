@@ -5,14 +5,14 @@ import {
   fetchChatHistoryPage,
   getSocketServerUrl,
 } from '../src/services/chatRealtime';
-import { apiClient } from '../src/services/api';
+import { apiClient } from '../src/module07/services/api';
 import type { ChatMessageResponse, PaginatedResponse } from '../src/types/communication';
 
 jest.mock('socket.io-client', () => ({
   io: jest.fn(),
 }));
 
-jest.mock('../src/services/api', () => ({
+jest.mock('../src/module07/services/api', () => ({
   apiClient: {
     defaults: { baseURL: 'http://localhost:5000/api' },
     get: jest.fn(),
@@ -105,6 +105,7 @@ describe('M08 chat realtime client', () => {
   it('joins the disaster room after connect and again after reconnect', () => {
     const stop = connectToDisasterChat({
       disasterId: 5,
+      accessToken: 'test-access-token',
       onMessage: jest.fn(),
       onError: jest.fn(),
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),
@@ -115,6 +116,7 @@ describe('M08 chat realtime client', () => {
       expect.objectContaining({
         autoConnect: false,
         reconnection: true,
+        auth: { accessToken: 'test-access-token' },
       }),
     );
     expect(mockSocket.connect).toHaveBeenCalledTimes(1);
@@ -133,6 +135,7 @@ describe('M08 chat realtime client', () => {
     const onMessage = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
+      accessToken: 'test-access-token',
       onMessage,
       onError: jest.fn(),
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),
@@ -156,6 +159,7 @@ describe('M08 chat realtime client', () => {
       .mockResolvedValueOnce(historyPage([firstMessage]));
     const stop = connectToDisasterChat({
       disasterId: 5,
+      accessToken: 'test-access-token',
       onMessage,
       onError: jest.fn(),
       fetchHistory,
@@ -187,6 +191,7 @@ describe('M08 chat realtime client', () => {
     const onMessage = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
+      accessToken: 'test-access-token',
       onMessage,
       onError: jest.fn(),
       fetchHistory,
@@ -208,6 +213,7 @@ describe('M08 chat realtime client', () => {
     const onError = jest.fn();
     const stop = connectToDisasterChat({
       disasterId: 5,
+      accessToken: 'test-access-token',
       onMessage: jest.fn(),
       onError,
       fetchHistory: jest.fn().mockResolvedValue(historyPage([])),

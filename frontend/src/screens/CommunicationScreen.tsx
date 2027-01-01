@@ -20,6 +20,7 @@ import {
 } from '../services/communicationApi';
 import { connectToDisasterChat } from '../services/chatRealtime';
 import { connectToCommunicationRealtime } from '../services/communicationRealtime';
+import { getStoredAccessToken } from '../module07/services/api';
 import type {
   AnnouncementResponse,
   ChatMessageResponse,
@@ -72,23 +73,37 @@ export function CommunicationScreen(): React.JSX.Element {
     void loadAnnouncements();
     void loadNotifications();
 
-    return connectToCommunicationRealtime({
-      onAnnouncement: (announcement) =>
-        setAnnouncements((current) =>
-          current.some((item) => item.anId === announcement.anId)
-            ? current
-            : [announcement, ...current],
-        ),
-      onNotification: (notification) =>
-        setNotifications((current) =>
-          current.some((item) => item.nfId === notification.nfId)
-            ? current
-            : [notification, ...current],
-        ),
-      onError: () => {
-        // Socket fallback is HTTP polling; the list loaders expose retryable API errors.
-      },
+    let active = true;
+    let stopRealtime: (() => void) | undefined;
+    void getStoredAccessToken().then((accessToken) => {
+      if (!active || !accessToken) return;
+      stopRealtime = connectToCommunicationRealtime({
+        accessToken,
+        onAnnouncement: (announcement) =>
+          setAnnouncements((current) =>
+            current.some((item) => item.anId === announcement.anId)
+              ? current
+              : [announcement, ...current],
+          ),
+        onNotification: (notification) =>
+          setNotifications((current) =>
+            current.some((item) => item.nfId === notification.nfId)
+              ? current
+              : [notification, ...current],
+          ),
+        onError: () => {
+          // HTTP polling remains the retryable source of truth when Socket.IO is unavailable.
+        },
+      });
+    }).catch(() => {
+      if (!active) return;
+      setAnnouncementState('error');
+      setNotificationState('error');
     });
+    return () => {
+      active = false;
+      stopRealtime?.();
+    };
   }, [loadAnnouncements, loadNotifications]);
 
   useEffect(() => {
@@ -107,8 +122,11 @@ export function CommunicationScreen(): React.JSX.Element {
         const history = await getChatHistory(parsedDisasterId);
         setChatMessages(history.items);
         setChatState('loaded');
+        const accessToken = await getStoredAccessToken();
+        if (!accessToken) throw new Error('Authentication is required.');
         stopRealtime = connectToDisasterChat({
           disasterId: parsedDisasterId,
+          accessToken,
           onMessage: (incoming) =>
             setChatMessages((current) =>
               current.some((item) => item.dcId === incoming.dcId)

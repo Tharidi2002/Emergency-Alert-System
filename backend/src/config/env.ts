@@ -37,4 +37,21 @@ export const env = {
   DB_PASSWORD: process.env.DB_PASSWORD || '',
   DB_NAME: process.env.DB_NAME || '',
   DB_SSL: parseBoolean('DB_SSL', process.env.DB_SSL, true),
+  FIREBASE_KEY_FILE: process.env.FIREBASE_KEY_FILE || '', // Full path of the private key file
+  AUTH_TOKEN_SECRET: process.env.AUTH_TOKEN_SECRET || 'development-only-change-me',
+  AUTH_TOKEN_TTL_SECONDS: parseInteger(
+    'AUTH_TOKEN_TTL_SECONDS',
+    process.env.AUTH_TOKEN_TTL_SECONDS,
+    3600,
+  ),
+  AUDIT_DB_HOST: process.env.AUDIT_DB_HOST || process.env.DB_HOST || 'localhost',
+  AUDIT_DB_PORT: parseInteger(
+    'AUDIT_DB_PORT',
+    process.env.AUDIT_DB_PORT || process.env.DB_PORT,
+    3306,
+  ),
+  AUDIT_DB_USER: process.env.AUDIT_DB_USER || process.env.DB_USER || '',
+  AUDIT_DB_PASSWORD: process.env.AUDIT_DB_PASSWORD || process.env.DB_PASSWORD || '',
+  AUDIT_DB_NAME: process.env.AUDIT_DB_NAME || 'dmeas_audit',
+  AUDIT_DB_SSL: parseBoolean('AUDIT_DB_SSL', process.env.AUDIT_DB_SSL || process.env.DB_SSL, true),
 };

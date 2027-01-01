@@ -1,11 +1,12 @@
 import { io, type Socket } from 'socket.io-client';
-import { apiClient } from './api';
+import { apiClient } from '../module07/services/api';
 import type { ChatMessageResponse, PaginatedResponse } from '../types/communication';
 
 const HISTORY_POLL_INTERVAL_MS = 5000;
 
 export interface ChatRealtimeOptions {
   disasterId: number;
+  accessToken: string;
   onMessage: (message: ChatMessageResponse) => void;
   onError: (error: Error) => void;
   fetchHistory?: (cursor: number | null) => Promise<PaginatedResponse<ChatMessageResponse>>;
@@ -42,6 +43,7 @@ export function connectToDisasterChat(options: ChatRealtimeOptions): () => void 
   const socket: Socket = io(getSocketServerUrl(), {
     autoConnect: false,
     reconnection: true,
+    auth: { accessToken: options.accessToken },
   });
   const seenMessageIds = new Set<number>();
   let latestMessageId = 0;

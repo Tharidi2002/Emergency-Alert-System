@@ -1,5 +1,4 @@
 import type { Request, Response } from 'express';
-import { AuthenticationRequiredError, requireAdministrator } from '../../middlewares/authenticatedUser';
 import {
   createAnnouncement,
   deactivateAnnouncement,
@@ -20,13 +19,23 @@ import {
   publishNotification,
 } from './communication.socket';
 
+class MissingCommunicationIdentityError extends Error {
+  readonly statusCode = 401;
+  readonly code = 'AUTHENTICATION_REQUIRED';
+
+  constructor() {
+    super('Authentication is required.');
+    this.name = 'MissingCommunicationIdentityError';
+  }
+}
+
 // Identity comes only from upstream authentication middleware; no client header is trusted.
 function getAuthenticatedUserId(request: Request): number {
-  const userId = request.auth?.uId;
-  if (!Number.isSafeInteger(userId) || (userId as number) < 1) {
-    throw new AuthenticationRequiredError();
+  const userId = request.auth?.userId;
+  if (typeof userId !== 'number' || !Number.isSafeInteger(userId) || userId < 1) {
+    throw new MissingCommunicationIdentityError();
   }
-  return userId as number;
+  return userId;
 }
 
 export async function getDisasterChatRoom(
@@ -85,7 +94,6 @@ export async function postAnnouncement(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    requireAdministrator(request);
     const creatorId = getAuthenticatedUserId(request);
     const announcement = await createAnnouncement(creatorId, request.body);
     // Emit only after the insert has committed and the HTTP service returned the DTO.
@@ -118,7 +126,6 @@ export async function patchDeactivateAnnouncement(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    requireAdministrator(request);
     const actorId = getAuthenticatedUserId(request);
     await deactivateAnnouncement(actorId, request.params.anId);
     response.status(204).end();
@@ -161,7 +168,6 @@ export async function postNotification(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    requireAdministrator(request);
     const creatorId = getAuthenticatedUserId(request);
     const notification = await createNotification(creatorId, request.body);
     // Await audience lookup before responding so delivery is based on committed data.

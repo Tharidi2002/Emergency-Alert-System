@@ -2,7 +2,7 @@ import mysql, { type PoolConnection } from 'mysql2/promise';
 import type { ExecuteValues } from 'mysql2';
 import { env } from './env';
 
-const pool = mysql.createPool({
+export const pool = mysql.createPool({
   host: env.DB_HOST,
   port: env.DB_PORT,
   user: env.DB_USER,
@@ -89,6 +89,7 @@ export async function pingDatabase(): Promise<void> {
   }
 
   const [rows] = await pool.query<mysql.RowDataPacket[]>('SELECT 1 AS ok');
+
   if (rows[0]?.ok !== 1) {
     throw new Error('MySQL health check returned an unexpected result.');
   }

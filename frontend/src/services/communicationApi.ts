@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient } from '../module07/services/api';
 import type {
   AnnouncementResponse,
   AnnouncementReadResponse,

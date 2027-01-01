@@ -1,5 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { findActiveUserById } from '../module07/auth/auth.repository';
+import { verifyAccessToken } from '../module07/auth/auth.token';
 import {
   disasterExists,
   findChatRoomByDisasterId,
@@ -75,20 +77,35 @@ export function attachCommunicationSocket(httpServer: HttpServer): Server {
   });
   communicationIo = io;
 
-  io.use((socket, next) => {
-    const userId = socket.data.userId;
-    if (!Number.isSafeInteger(userId) || (userId as number) < 1) {
-      next(new Error('Unauthorized'));
-      return;
-    }
-    next();
+  io.use((socket, next): void => {
+    void (async (): Promise<void> => {
+      try {
+        const accessToken = socket.handshake.auth?.accessToken;
+        if (typeof accessToken !== 'string' || accessToken.length === 0) {
+          throw new Error('Missing access token.');
+        }
+
+        const tokenUser = verifyAccessToken(accessToken);
+        const activeUser = await findActiveUserById(tokenUser.userId);
+        if (!activeUser) {
+          throw new Error('Inactive account.');
+        }
+
+        // Use the active account row, not client-supplied room or identity fields.
+        socket.data.userId = activeUser.U_ID;
+        socket.data.role = activeUser.UserType;
+        next();
+      } catch {
+        next(new Error('Unauthorized'));
+      }
+    })();
   });
 
   io.on('connection', (socket) => {
-    const userId = socket.data.userId as number | undefined;
-    if (Number.isSafeInteger(userId) && (userId as number) > 0) {
+    const userId: unknown = socket.data.userId;
+    if (typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0) {
       // The server derives this room from the authenticated identity; clients cannot select it.
-      void socket.join(userRoomName(userId as number));
+      void socket.join(userRoomName(userId));
     }
 
     // Clients may join/leave only a room name derived from a validated disaster ID.

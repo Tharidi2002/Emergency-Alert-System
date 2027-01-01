@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { apiClient } from './api';
+import { apiClient } from '../module07/services/api';
 import { getAnnouncements, getNotifications } from './communicationApi';
 import type {
   AnnouncementResponse,
@@ -9,6 +9,7 @@ import type {
 const POLL_INTERVAL_MS = 5000;
 
 export interface CommunicationRealtimeOptions {
+  accessToken: string;
   onAnnouncement: (announcement: AnnouncementResponse) => void;
   onNotification: (notification: NotificationResponse) => void;
   onError: (error: Error) => void;
@@ -27,6 +28,7 @@ export function connectToCommunicationRealtime(
   const socket: Socket = io(getCommunicationSocketUrl(), {
     autoConnect: false,
     reconnection: true,
+    auth: { accessToken: options.accessToken },
   });
   let pollingInProgress = false;
 
@@ -38,10 +40,12 @@ export function connectToCommunicationRealtime(
     pollingInProgress = true;
     try {
       // HTTP listing remains the source-of-truth fallback while the Socket is disconnected.
-      await Promise.all([
+      const [announcementPage, notificationPage] = await Promise.all([
         getAnnouncements(),
         getNotifications(),
       ]);
+      announcementPage.items.forEach(options.onAnnouncement);
+      notificationPage.items.forEach(options.onNotification);
     } catch (error) {
       options.onError(error instanceof Error ? error : new Error('Polling failed.'));
     } finally {

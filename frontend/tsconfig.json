@@ -3,18 +3,8 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "types": [
-      "jest",
-      "node",
-      "react",
-      "react-native"
-    ]
+    "types": ["node", "jest", "nativewind/types"]
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", "**/*.d.ts", "nativewind-env.d.ts"],
+  "exclude": ["node_modules"]
 }

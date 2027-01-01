@@ -2,6 +2,8 @@ import request from 'supertest';
 import { app } from '../src/app';
 import { closeDatabase } from '../src/config/db';
 import { env } from '../src/config/env';
+import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
+import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
 import {
   countUnreadAnnouncements,
   createAnnouncement,
@@ -34,6 +36,12 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   countUnreadAnnouncements: jest.fn(),
 }));
 
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+  findActiveUserById: jest.fn(),
+}));
+
+const mockFindActiveUserById = jest.mocked(findActiveUserById);
 const mockCreateAnnouncement = jest.mocked(createAnnouncement);
 const mockCreateNotification = jest.mocked(createNotification);
 const mockListActiveAnnouncements = jest.mocked(listActiveAnnouncements);
@@ -71,6 +79,7 @@ const notification = {
 describe('M08 announcement HTTP routes', () => {
   beforeEach(() => {
     env.NODE_ENV = 'development';
+    mockFindActiveUserById.mockResolvedValue(createActiveTestUser(7));
     mockCreateAnnouncement.mockResolvedValue(announcement);
     mockCreateNotification.mockResolvedValue(notification);
     mockListActiveAnnouncements.mockResolvedValue({
@@ -92,10 +101,10 @@ describe('M08 announcement HTTP routes', () => {
     await closeDatabase();
   });
 
-  it('creates an announcement with the development identity and ignores body creator IDs', async () => {
+  it('creates an announcement with the authenticated identity and ignores body creator IDs', async () => {
     const response = await request(app)
       .post('/api/m08/announcements')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ title: 'Emergency update', message: 'Teams are responding.', createdBy: 999 });
 
     expect(response.status).toBe(201);
@@ -107,7 +116,7 @@ describe('M08 announcement HTTP routes', () => {
     });
   });
 
-  it('requires a development identity for announcement writes', async () => {
+  it('requires a bearer token for announcement writes', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
@@ -118,22 +127,22 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockCreateAnnouncement).not.toHaveBeenCalled();
   });
 
-  it('rejects announcement writes outside development mode', async () => {
+  it('accepts a valid bearer token outside development mode', async () => {
     env.NODE_ENV = 'production';
-    jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
       .post('/api/m08/announcements')
-      .set('X-Dev-User-Id', '7')
-      .send({ message: 'Must not create' });
+      .set(withTestBearerToken())
+      .send({ title: 'Emergency update', message: 'Must not create' });
 
-    expect(response.status).toBe(401);
-    expect(mockCreateAnnouncement).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(mockCreateAnnouncement).toHaveBeenCalled();
   });
 
   it('lists global announcements with pagination and no user-selected audience', async () => {
     const response = await request(app)
       .get('/api/m08/announcements')
+      .set(withTestBearerToken())
       .query({ limit: 10, cursor: 15, audience: 'All' });
 
     expect(response.status).toBe(200);
@@ -147,7 +156,7 @@ describe('M08 announcement HTTP routes', () => {
     });
   });
 
-  it('requires a development identity to deactivate an announcement', async () => {
+  it('requires a bearer token to deactivate an announcement', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app).patch('/api/m08/announcements/41/deactivate');
@@ -159,17 +168,17 @@ describe('M08 announcement HTTP routes', () => {
   it('deactivates an announcement without exposing a response body', async () => {
     const response = await request(app)
       .patch('/api/m08/announcements/41/deactivate')
-      .set('X-Dev-User-Id', '7');
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(204);
     expect(response.text).toBe('');
     expect(mockDeactivateAnnouncement).toHaveBeenCalledWith(7, '41');
   });
 
-  it('marks an announcement read using the development identity, not the body user ID', async () => {
+  it('marks an announcement read using the authenticated identity, not the body user ID', async () => {
     const response = await request(app)
       .post('/api/m08/announcements/41/read')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ uId: 999 });
 
     expect(response.status).toBe(200);
@@ -177,7 +186,7 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockMarkAnnouncementRead).toHaveBeenCalledWith(7, '41');
   });
 
-  it('requires a development identity for announcement read state', async () => {
+  it('requires a bearer token for announcement read state', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app).post('/api/m08/announcements/41/read');
@@ -186,29 +195,29 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockMarkAnnouncementRead).not.toHaveBeenCalled();
   });
 
-  it('rejects announcement read writes outside development mode', async () => {
+  it('accepts authenticated announcement reads outside development mode', async () => {
     env.NODE_ENV = 'production';
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
       .post('/api/m08/announcements/41/read')
-      .set('X-Dev-User-Id', '7');
+      .set(withTestBearerToken());
 
-    expect(response.status).toBe(401);
-    expect(mockMarkAnnouncementRead).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(mockMarkAnnouncementRead).toHaveBeenCalled();
   });
 
   it('returns a user-specific unread count', async () => {
     const response = await request(app)
       .get('/api/m08/announcements/unread-count')
-      .set('X-Dev-User-Id', '7');
+      .set(withTestBearerToken());
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ unreadCount: 3 });
     expect(mockCountUnreadAnnouncements).toHaveBeenCalledWith(7);
   });
 
-  it('rejects unread-count requests without a development identity', async () => {
+  it('rejects unread-count requests without a bearer token', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app).get('/api/m08/announcements/unread-count');
@@ -217,7 +226,7 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockCountUnreadAnnouncements).not.toHaveBeenCalled();
   });
 
-  it('creates a notification using the development identity and requested audience', async () => {
+  it('creates a notification using the authenticated identity and requested audience', async () => {
     const body = {
       message: 'Test notification',
       event: 'Announcement',
@@ -227,7 +236,7 @@ describe('M08 announcement HTTP routes', () => {
     };
     const response = await request(app)
       .post('/api/m08/notifications')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send(body);
 
     expect(response.status).toBe(201);
@@ -235,7 +244,7 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockCreateNotification).toHaveBeenCalledWith(7, body);
   });
 
-  it('requires a development identity for notification creation', async () => {
+  it('requires a bearer token for notification creation', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
@@ -246,16 +255,16 @@ describe('M08 announcement HTTP routes', () => {
     expect(mockCreateNotification).not.toHaveBeenCalled();
   });
 
-  it('rejects notification creation outside development mode', async () => {
+  it('accepts authenticated notification creation outside development mode', async () => {
     env.NODE_ENV = 'production';
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
       .post('/api/m08/notifications')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .send({ message: 'Test', event: 'Announcement', audiences: ['Administrator'] });
 
-    expect(response.status).toBe(401);
-    expect(mockCreateNotification).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(mockCreateNotification).toHaveBeenCalled();
   });
 });

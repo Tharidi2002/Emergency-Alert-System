@@ -9,6 +9,10 @@ import {
 import { connectToDisasterChat } from '../src/services/chatRealtime';
 import { connectToCommunicationRealtime } from '../src/services/communicationRealtime';
 
+jest.mock('../src/module07/services/api', () => ({
+  getStoredAccessToken: jest.fn().mockResolvedValue('test-access-token'),
+}));
+
 jest.mock('../src/services/communicationApi', () => ({
   getAnnouncements: jest.fn(),
   getChatHistory: jest.fn(),

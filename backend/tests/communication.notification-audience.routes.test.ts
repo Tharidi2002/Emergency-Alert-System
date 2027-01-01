@@ -2,7 +2,9 @@ import request from 'supertest';
 import { app } from '../src/app';
 import { closeDatabase } from '../src/config/db';
 import { env } from '../src/config/env';
+import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
 import { listNotificationsForUser } from '../src/modules/communication/communication.service';
+import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -28,7 +30,13 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   sendDisasterChatMessage: jest.fn(),
 }));
 
+jest.mock('../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+  findActiveUserById: jest.fn(),
+}));
+
 const mockListNotificationsForUser = jest.mocked(listNotificationsForUser);
+const mockFindActiveUserById = jest.mocked(findActiveUserById);
 const originalNodeEnv = env.NODE_ENV;
 
 const notificationPage = {
@@ -51,6 +59,7 @@ const notificationPage = {
 describe('M08 notification audience HTTP route', () => {
   beforeEach(() => {
     env.NODE_ENV = 'development';
+    mockFindActiveUserById.mockResolvedValue(createActiveTestUser(7));
     mockListNotificationsForUser.mockResolvedValue(notificationPage);
   });
 
@@ -64,10 +73,10 @@ describe('M08 notification audience HTTP route', () => {
     await closeDatabase();
   });
 
-  it('lists only the current development identity notification page', async () => {
+  it('lists only the current authenticated identity notification page', async () => {
     const response = await request(app)
       .get('/api/m08/notifications')
-      .set('X-Dev-User-Id', '7')
+      .set(withTestBearerToken())
       .query({ limit: 10, cursor: 5 });
 
     expect(response.status).toBe(200);
@@ -78,7 +87,7 @@ describe('M08 notification audience HTTP route', () => {
     });
   });
 
-  it('requires a development identity for notification listing', async () => {
+  it('requires a bearer token for notification listing', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app).get('/api/m08/notifications');
@@ -87,15 +96,15 @@ describe('M08 notification audience HTTP route', () => {
     expect(mockListNotificationsForUser).not.toHaveBeenCalled();
   });
 
-  it('rejects notification listing outside development mode', async () => {
+  it('accepts an authenticated notification request outside development mode', async () => {
     env.NODE_ENV = 'production';
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
     const response = await request(app)
       .get('/api/m08/notifications')
-      .set('X-Dev-User-Id', '7');
+      .set(withTestBearerToken());
 
-    expect(response.status).toBe(401);
-    expect(mockListNotificationsForUser).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(mockListNotificationsForUser).toHaveBeenCalled();
   });
 });
