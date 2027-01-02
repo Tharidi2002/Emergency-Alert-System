@@ -41,6 +41,7 @@
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
+    "@react-native/jest-preset": "^0.88.2",
     "@testing-library/react-native": "^13.3.3",
     "@types/jest": "30.0.0",
     "@types/node": "^22.20.8",

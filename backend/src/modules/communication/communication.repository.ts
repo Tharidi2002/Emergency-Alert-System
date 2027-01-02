@@ -2,6 +2,7 @@ import type { PoolConnection } from 'mysql2/promise';
 import type { ExecuteValues } from 'mysql2';
 import mysql from 'mysql2/promise';
 import { executeDatabaseQuery, withDatabaseTransaction } from '../../config/db';
+import type { UserRole } from '../../middlewares/roleContext';
 import { notificationAudiences } from './communication.types';
 import type {
   AnnouncementReadResponse,
@@ -381,6 +382,53 @@ export function userExists(userId: unknown): Promise<boolean> {
 
 export function disasterExists(disasterId: unknown): Promise<boolean> {
   return referenceExists('SELECT DI_ID FROM disasters WHERE DI_ID = ? LIMIT 1', disasterId);
+}
+
+export async function userCanAccessDisasterChat(
+  userId: unknown,
+  role: UserRole,
+  disasterId: unknown,
+): Promise<boolean> {
+  const id = parsePositiveId(disasterId);
+  const actorId = parsePositiveId(userId);
+  if (role === 'Administrator') {
+    return true;
+  }
+
+  // Match existing civilian report ownership, officer authority, and responder assignment rules.
+  const accessSqlByRole: Partial<Record<UserRole, string>> = {
+    Civilian: `SELECT i.IN_ID
+      FROM disaster_incidents di
+      INNER JOIN incidents i ON i.IN_ID = di.IN_ID
+      WHERE di.DI_ID = ? AND i.RecordedBy = ? AND i.IsDeleted = 0
+      LIMIT 1`,
+    Government_Officer: `SELECT i.IN_ID
+      FROM disaster_incidents di
+      INNER JOIN incidents i ON i.IN_ID = di.IN_ID
+      INNER JOIN incident_allocation assigned ON assigned.IN_ID = i.IN_ID
+      INNER JOIN user_info assigned_user ON assigned_user.U_ID = assigned.U_ID
+      INNER JOIN user_info actor ON actor.U_ID = ? AND actor.UserType = 'Government_Officer'
+      WHERE di.DI_ID = ? AND i.IsDeleted = 0
+        AND actor.AuthorityTypeID IS NOT NULL
+        AND assigned_user.AuthorityTypeID = actor.AuthorityTypeID
+      LIMIT 1`,
+    Emergency_Team: `SELECT i.IN_ID
+      FROM disaster_incidents di
+      INNER JOIN incidents i ON i.IN_ID = di.IN_ID
+      INNER JOIN incident_allocation assigned ON assigned.IN_ID = i.IN_ID
+      INNER JOIN team_allocation team ON team.AL_ID = assigned.AL_ID
+      WHERE di.DI_ID = ? AND i.IsDeleted = 0 AND team.AllocatedTo = ?
+      LIMIT 1`,
+  };
+  const sql = accessSqlByRole[role];
+  if (!sql) {
+    return false;
+  }
+  const values = role === 'Government_Officer'
+    ? [actorId, id]
+    : [id, actorId];
+  const rows = await queryCommunicationDatabase<mysql.RowDataPacket[]>(sql, values);
+  return rows.length > 0;
 }
 
 export function incidentExists(incidentId: unknown): Promise<boolean> {

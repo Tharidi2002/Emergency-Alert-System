@@ -90,7 +90,7 @@ describe('M08 chat realtime client', () => {
     expect(getSocketServerUrl('https://dmeas.example/api/')).toBe('https://dmeas.example');
   });
 
-  it('fetches history through the shared API client with the dev identity and cursor', async () => {
+  it('fetches history through the shared authenticated API client with a cursor', async () => {
     mockApiGet.mockResolvedValueOnce({ data: historyPage([firstMessage]) } as never);
 
     await expect(fetchChatHistoryPage(5, 1)).resolves.toEqual(historyPage([firstMessage]));

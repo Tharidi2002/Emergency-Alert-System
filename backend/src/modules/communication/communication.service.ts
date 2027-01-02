@@ -12,6 +12,7 @@ import {
   findChatRoomByDisasterId,
   findChatRoomById,
   disasterExists,
+  userCanAccessDisasterChat,
   findChatMessagesAfterCursor,
   getOrCreateChatRoomForFirstMessage,
   insertChatMessage,
@@ -48,6 +49,12 @@ import {
   parseNotificationLimit,
   validateDeviceInput,
 } from './communication.validation';
+import type { UserRole } from '../../middlewares/roleContext';
+
+export interface ChatActor {
+  userId: number;
+  role: UserRole;
+}
 
 export class ChatRoomNotFoundError extends Error {
   readonly statusCode = 404;
@@ -67,6 +74,30 @@ export class ChatRoomClosedError extends Error {
     super('Chat room is closed.');
     this.name = 'ChatRoomClosedError';
   }
+}
+
+export class ChatAccessDeniedError extends Error {
+  readonly statusCode = 403;
+  readonly code = 'CHAT_ACCESS_DENIED';
+
+  constructor() {
+    super('You are not authorized to access this disaster chat.');
+    this.name = 'ChatAccessDeniedError';
+  }
+}
+
+async function requireDisasterChatAccess(
+  disasterId: unknown,
+  actor: ChatActor,
+): Promise<number> {
+  const id = parsePositiveId(disasterId);
+  if (!(await disasterExists(id))) {
+    throw new CommunicationReferenceNotFoundError();
+  }
+  if (!(await userCanAccessDisasterChat(actor.userId, actor.role, id))) {
+    throw new ChatAccessDeniedError();
+  }
+  return id;
 }
 
 export async function createAnnouncement(
@@ -209,13 +240,13 @@ export async function deactivateDevice(userId: unknown, deviceId: unknown): Prom
 
 export async function sendDisasterChatMessage(
   disasterId: unknown,
-  senderId: unknown,
+  actor: ChatActor,
   messageInput: unknown,
 ): Promise<ChatMessageResponse> {
   // Validate content and sender before lazy room creation so rejected requests leave no empty room.
   const normalizedMessage = normalizeChatMessage(messageInput);
-  const id = parsePositiveId(disasterId);
-  const userId = await requireExistingReference(senderId, userExists);
+  const userId = await requireExistingReference(actor.userId, userExists);
+  const id = await requireDisasterChatAccess(disasterId, actor);
   const room = await getOrCreateChatRoomForFirstMessage(id);
 
   if (room.endedAt !== null) {
@@ -227,13 +258,13 @@ export async function sendDisasterChatMessage(
 
 export async function readDisasterChatHistory(
   disasterId: unknown,
-  readerId: unknown,
+  actor: ChatActor,
   query: { limit?: unknown; cursor?: unknown } = {},
 ): Promise<PaginatedResponse<ChatMessageResponse>> {
   const limit = parseChatHistoryLimit(query.limit);
   const cursor = parseChatHistoryCursor(query.cursor);
-  await requireExistingReference(readerId, userExists);
-  const room = await readDisasterChatRoom(disasterId);
+  await requireExistingReference(actor.userId, userExists);
+  const room = await readDisasterChatRoom(disasterId, actor);
   // Fetch one extra row to determine hasMore without a separate count query.
   const fetchedMessages = await findChatMessagesAfterCursor(room.dciId, cursor, limit + 1);
   const hasMore = fetchedMessages.length > limit;
@@ -248,12 +279,11 @@ export async function readDisasterChatHistory(
 }
 
 // GET is read-only: an absent room is created later by the first-message flow.
-export async function readDisasterChatRoom(disasterId: unknown): Promise<ChatRoomResponse> {
-  const id = parsePositiveId(disasterId);
-  if (!(await disasterExists(id))) {
-    throw new CommunicationReferenceNotFoundError();
-  }
-
+export async function readDisasterChatRoom(
+  disasterId: unknown,
+  actor: ChatActor,
+): Promise<ChatRoomResponse> {
+  const id = await requireDisasterChatAccess(disasterId, actor);
   const room = await findChatRoomByDisasterId(id);
   if (!room) {
     throw new ChatRoomNotFoundError();

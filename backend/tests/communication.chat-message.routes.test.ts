@@ -73,7 +73,11 @@ describe('M08 chat message HTTP routes', () => {
 
     expect(response.status).toBe(201);
     expect(response.body).toEqual(sentMessage);
-    expect(mockSendDisasterChatMessage).toHaveBeenCalledWith('27', 8, 'Hello responders.');
+    expect(mockSendDisasterChatMessage).toHaveBeenCalledWith(
+      '27',
+      { userId: 8, role: 'Emergency_Team' },
+      'Hello responders.',
+    );
     expect(mockPublishChatMessage).toHaveBeenCalledWith('27', sentMessage);
   });
 
@@ -88,6 +92,23 @@ describe('M08 chat message HTTP routes', () => {
 
     expect(response.status).toBe(500);
     expect(mockPublishChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('reports realtime degradation without misreporting a committed message as failed', async () => {
+    mockPublishChatMessage.mockImplementationOnce(() => {
+      throw new Error('socket unavailable');
+    });
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/disasters/27/chat/messages')
+      .set(withTestBearerToken(8, 'Emergency_Team'))
+      .send({ message: 'Hello responders.' });
+
+    expect(response.status).toBe(201);
+    expect(response.headers['x-m08-realtime-status']).toBe('publish-failed');
+    expect(response.body).toEqual(sentMessage);
+    expect(errorLog.mock.calls.flat().join(' ')).not.toContain('Hello responders.');
   });
 
   it('requires a bearer token', async () => {
@@ -125,9 +146,13 @@ describe('M08 chat message HTTP routes', () => {
       items: [sentMessage],
       pagination: { nextCursor: null, hasMore: false },
     });
-    expect(mockReadDisasterChatHistory).toHaveBeenCalledWith('27', 8, {
+    expect(mockReadDisasterChatHistory).toHaveBeenCalledWith(
+      '27',
+      { userId: 8, role: 'Emergency_Team' },
+      {
       limit: '10',
       cursor: '15',
-    });
+      },
+    );
   });
 });

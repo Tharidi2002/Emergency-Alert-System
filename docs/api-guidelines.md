@@ -34,12 +34,23 @@ delivery state as "not tracked" until an approved schema contract exists.
 
 ## M08 Socket.IO delivery
 
-Socket clients authenticate with the development identity only while the
-development shim is enabled. The server derives `user:<U_ID>` rooms from that
-identity and does not accept client-selected user rooms. Disaster chat rooms
-remain scoped by validated disaster ID.
+Socket clients authenticate with the shared bearer access token. The server
+verifies that the account is active and derives `user:<U_ID>` rooms from the
+authenticated identity; clients cannot select another user's room. Disaster
+chat history, sends, and Socket.IO joins also check the existing project
+relationships: administrators can access all disasters, emergency-team users
+need a team assignment, government officers need an incident assigned to their
+authority, and civilians need a linked report of their own.
+
+The Socket.IO browser origin allowlist is configured with
+`SOCKET_CORS_ORIGINS`. Native clients without an `Origin` header are still
+required to authenticate with the bearer access token.
 
 `announcement:new` is emitted for committed global announcements.
 `notification:new` is emitted only to exact-role or `All` recipients based on
 the committed notification audience. Socket delivery is not durable; HTTP
-polling remains the source-of-truth fallback.
+polling remains the source-of-truth fallback. A realtime publish failure after
+a database commit must not be reported as if that write had rolled back. The
+write response carries `X-M08-Realtime-Status: publish-failed` in this case;
+clients must treat the write as committed and use HTTP refresh/catch-up rather
+than retrying it as a new write.

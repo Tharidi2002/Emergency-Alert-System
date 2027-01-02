@@ -1,11 +1,13 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { env } from '../../config/env';
 import { findActiveUserById } from '../module07/auth/auth.repository';
 import { verifyAccessToken } from '../module07/auth/auth.token';
 import {
   disasterExists,
   findChatRoomByDisasterId,
   findNotificationRecipientIds,
+  userCanAccessDisasterChat,
 } from './communication.repository';
 import type {
   AnnouncementResponse,
@@ -41,6 +43,18 @@ async function joinDisasterRoom(
     if (!(await disasterExists(disasterId))) {
       throw new Error('Disaster was not found.');
     }
+    const userId = socket.data.userId;
+    const role = socket.data.role;
+    if (
+      typeof userId !== 'number' ||
+      (role !== 'Administrator' &&
+        role !== 'Civilian' &&
+        role !== 'Government_Officer' &&
+        role !== 'Emergency_Team') ||
+      !(await userCanAccessDisasterChat(userId, role, disasterId))
+    ) {
+      throw new Error('User is not assigned to this disaster chat.');
+    }
 
     const room = await findChatRoomByDisasterId(disasterId);
     if (!room || room.diId !== disasterId) {
@@ -73,7 +87,19 @@ let communicationIo: Server | undefined;
 
 export function attachCommunicationSocket(httpServer: HttpServer): Server {
   const io = new Server(httpServer, {
-    cors: { origin: '*', methods: ['GET', 'POST'] },
+    cors: {
+      origin: (
+        origin: string | undefined,
+        callback: (error: Error | null, allow?: boolean) => void,
+      ): void => {
+        if (!origin || env.SOCKET_CORS_ORIGINS.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Socket.IO origin is not allowed.'));
+      },
+      methods: ['GET', 'POST'],
+    },
   });
   communicationIo = io;
 
@@ -149,6 +175,13 @@ export function publishAnnouncement(announcement: AnnouncementResponse): void {
 
   // Announcements are global in the current schema, so emit only to authenticated sockets.
   communicationIo.emit('announcement:new', announcement);
+}
+
+export function publishAnnouncementDeactivated(announcementId: unknown): void {
+  if (!communicationIo) {
+    throw new Error('Communication Socket.IO server has not been initialized.');
+  }
+  communicationIo.emit('announcement:deactivated', { anId: parsePositiveId(announcementId) });
 }
 
 export function closeCommunicationSocket(onClosed: () => void): void {

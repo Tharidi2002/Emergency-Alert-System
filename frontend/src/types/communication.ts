@@ -15,6 +15,15 @@ export type NotificationAudience =
   | 'Emergency_Team'
   | 'All';
 
+export interface CreateNotificationRequest {
+  message: string;
+  event: NotificationEvent;
+  audiences: NotificationAudience[];
+  anId?: number | null;
+  diId?: number | null;
+  inId?: number | null;
+}
+
 export type DevicePlatform = 'Android' | 'iOS' | 'Web';
 
 // The backend resolves the sender; clients must not add SentBy to this request.
@@ -75,6 +84,12 @@ export interface NotificationResponse {
 export interface RegisterDeviceRequest {
   deviceToken: string;
   platform: DevicePlatform;
+}
+
+export interface CommunicationWriteResult<T> {
+  resource: T;
+  // A publish failure is post-commit; clients must not retry the write as new.
+  realtimePublishFailed: boolean;
 }
 
 // Device tokens are intentionally excluded from API response types.

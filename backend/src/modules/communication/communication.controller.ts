@@ -1,5 +1,7 @@
 import type { Request, Response } from 'express';
 import {
+  type ChatActor,
+  ChatAccessDeniedError,
   createAnnouncement,
   deactivateAnnouncement,
   listActiveAnnouncements,
@@ -15,6 +17,7 @@ import {
 } from './communication.service';
 import {
   publishAnnouncement,
+  publishAnnouncementDeactivated,
   publishChatMessage,
   publishNotification,
 } from './communication.socket';
@@ -38,13 +41,27 @@ function getAuthenticatedUserId(request: Request): number {
   return userId;
 }
 
+function getChatActor(request: Request): ChatActor {
+  const userId = getAuthenticatedUserId(request);
+  const role = request.auth?.role;
+  if (
+    role !== 'Administrator' &&
+    role !== 'Civilian' &&
+    role !== 'Government_Officer' &&
+    role !== 'Emergency_Team'
+  ) {
+    throw new ChatAccessDeniedError();
+  }
+  return { userId, role };
+}
+
 export async function getDisasterChatRoom(
   request: Request,
   response: Response,
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const room = await readDisasterChatRoom(request.params.diId);
+    const room = await readDisasterChatRoom(request.params.diId, getChatActor(request));
     response.status(200).json(room);
   } catch (error) {
     next(error);
@@ -57,13 +74,18 @@ export async function postDisasterChatMessage(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const senderId = getAuthenticatedUserId(request);
+    const actor = getChatActor(request);
     const message = await sendDisasterChatMessage(
       request.params.diId,
-      senderId,
+      actor,
       request.body?.message,
     );
-    publishChatMessage(request.params.diId, message);
+    try {
+      publishChatMessage(request.params.diId, message);
+    } catch {
+      response.setHeader('X-M08-Realtime-Status', 'publish-failed');
+      console.error(`M08 chat realtime publish failed after message ${message.dcId} was saved.`);
+    }
     response.status(201).json(message);
   } catch (error) {
     next(error);
@@ -76,8 +98,8 @@ export async function getDisasterChatHistory(
   next: (error?: unknown) => void,
 ): Promise<void> {
   try {
-    const readerId = getAuthenticatedUserId(request);
-    const history = await readDisasterChatHistory(request.params.diId, readerId, {
+    const actor = getChatActor(request);
+    const history = await readDisasterChatHistory(request.params.diId, actor, {
       limit: request.query.limit,
       cursor: request.query.cursor,
     });
@@ -97,7 +119,12 @@ export async function postAnnouncement(
     const creatorId = getAuthenticatedUserId(request);
     const announcement = await createAnnouncement(creatorId, request.body);
     // Emit only after the insert has committed and the HTTP service returned the DTO.
-    publishAnnouncement(announcement);
+    try {
+      publishAnnouncement(announcement);
+    } catch {
+      response.setHeader('X-M08-Realtime-Status', 'publish-failed');
+      console.error(`M08 announcement realtime publish failed after announcement ${announcement.anId} was saved.`);
+    }
     response.status(201).json(announcement);
   } catch (error) {
     next(error);
@@ -128,6 +155,12 @@ export async function patchDeactivateAnnouncement(
   try {
     const actorId = getAuthenticatedUserId(request);
     await deactivateAnnouncement(actorId, request.params.anId);
+    try {
+      publishAnnouncementDeactivated(request.params.anId);
+    } catch {
+      response.setHeader('X-M08-Realtime-Status', 'publish-failed');
+      console.error(`M08 announcement deactivation publish failed for announcement ${request.params.anId}.`);
+    }
     response.status(204).end();
   } catch (error) {
     next(error);
@@ -171,7 +204,12 @@ export async function postNotification(
     const creatorId = getAuthenticatedUserId(request);
     const notification = await createNotification(creatorId, request.body);
     // Await audience lookup before responding so delivery is based on committed data.
-    await publishNotification(notification);
+    try {
+      await publishNotification(notification);
+    } catch {
+      response.setHeader('X-M08-Realtime-Status', 'publish-failed');
+      console.error(`M08 notification realtime publish failed after notification ${notification.nfId} was saved.`);
+    }
     response.status(201).json(notification);
   } catch (error) {
     next(error);

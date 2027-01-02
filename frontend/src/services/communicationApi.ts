@@ -4,8 +4,10 @@ import type {
   AnnouncementReadResponse,
   ChatMessageResponse,
   ChatRoomResponse,
+  CommunicationWriteResult,
   CreateAnnouncementRequest,
   CreateChatMessageRequest,
+  CreateNotificationRequest,
   DeviceResponse,
   NotificationResponse,
   PaginatedResponse,
@@ -35,12 +37,15 @@ export async function getChatHistory(
 export async function sendChatMessage(
   disasterId: number,
   input: CreateChatMessageRequest,
-): Promise<ChatMessageResponse> {
+): Promise<CommunicationWriteResult<ChatMessageResponse>> {
   const response = await apiClient.post<ChatMessageResponse>(
     `/m08/disasters/${disasterId}/chat/messages`,
     input,
   );
-  return response.data;
+  return {
+    resource: response.data,
+    realtimePublishFailed: response.headers?.['x-m08-realtime-status'] === 'publish-failed',
+  };
 }
 
 export async function getAnnouncements(
@@ -55,12 +60,20 @@ export async function getAnnouncements(
 
 export async function createAnnouncement(
   input: CreateAnnouncementRequest,
-): Promise<AnnouncementResponse> {
+): Promise<CommunicationWriteResult<AnnouncementResponse>> {
   const response = await apiClient.post<AnnouncementResponse>(
     '/m08/announcements',
     input,
   );
-  return response.data;
+  return {
+    resource: response.data,
+    realtimePublishFailed: response.headers?.['x-m08-realtime-status'] === 'publish-failed',
+  };
+}
+
+export async function deactivateAnnouncement(announcementId: number): Promise<boolean> {
+  const response = await apiClient.patch(`/m08/announcements/${announcementId}/deactivate`);
+  return response.headers?.['x-m08-realtime-status'] === 'publish-failed';
 }
 
 export async function markAnnouncementRead(
@@ -83,6 +96,16 @@ export async function getNotifications(
     },
   );
   return response.data;
+}
+
+export async function createNotification(
+  input: CreateNotificationRequest,
+): Promise<CommunicationWriteResult<NotificationResponse>> {
+  const response = await apiClient.post<NotificationResponse>('/m08/notifications', input);
+  return {
+    resource: response.data,
+    realtimePublishFailed: response.headers?.['x-m08-realtime-status'] === 'publish-failed',
+  };
 }
 
 export async function registerDevice(

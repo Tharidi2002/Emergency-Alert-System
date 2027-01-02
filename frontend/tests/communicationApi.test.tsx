@@ -1,5 +1,8 @@
 import { apiClient } from '../src/module07/services/api';
 import {
+  createAnnouncement,
+  createNotification,
+  deactivateAnnouncement,
   getAnnouncements,
   getChatHistory,
   getNotifications,
@@ -12,11 +15,13 @@ jest.mock('../src/module07/services/api', () => ({
   apiClient: {
     get: jest.fn(),
     post: jest.fn(),
+    patch: jest.fn(),
   },
 }));
 
 const mockGet = jest.mocked(apiClient.get);
 const mockPost = jest.mocked(apiClient.post);
+const mockPatch = jest.mocked(apiClient.patch);
 
 describe('M08 communication API service', () => {
   afterEach(() => {
@@ -44,10 +49,13 @@ describe('M08 communication API service', () => {
       sentAt: '2026-01-01T10:00:00.000Z',
       message: 'Emergency update',
     };
-    mockPost.mockResolvedValueOnce({ data: message } as never);
+    mockPost.mockResolvedValueOnce({
+      data: message,
+      headers: { 'x-m08-realtime-status': 'publish-failed' },
+    } as never);
 
     await expect(sendChatMessage(5, { message: 'Emergency update' })).resolves.toEqual(
-      message,
+      { resource: message, realtimePublishFailed: true },
     );
     expect(mockPost).toHaveBeenCalledWith(
       '/m08/disasters/5/chat/messages',
@@ -102,5 +110,61 @@ describe('M08 communication API service', () => {
       '/m08/announcements/41/read',
       {},
     );
+  });
+
+  it('creates role-audience notifications through the M08 API', async () => {
+    const notification = {
+      nfId: 55,
+      createdBy: 7,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      message: 'Coordination notice',
+      event: 'Announcement' as const,
+      anId: null,
+      diId: null,
+      inId: null,
+      audiences: ['Emergency_Team' as const],
+    };
+    const request = {
+      message: notification.message,
+      event: notification.event,
+      audiences: notification.audiences,
+    };
+    mockPost.mockResolvedValueOnce({ data: notification, headers: {} } as never);
+
+    await expect(createNotification(request)).resolves.toEqual({
+      resource: notification,
+      realtimePublishFailed: false,
+    });
+    expect(mockPost).toHaveBeenCalledWith('/m08/notifications', request);
+  });
+
+  it('returns committed announcements with realtime publish status', async () => {
+    const announcement = {
+      anId: 41,
+      createdBy: 7,
+      createdAt: '2026-01-01T10:00:00.000Z',
+      title: 'Update',
+      message: 'Coordination notice',
+      isActive: true,
+      expiresAt: null,
+    };
+    mockPost.mockResolvedValueOnce({
+      data: announcement,
+      headers: { 'x-m08-realtime-status': 'publish-failed' },
+    } as never);
+
+    await expect(
+      createAnnouncement({ title: announcement.title, message: announcement.message }),
+    ).resolves.toEqual({ resource: announcement, realtimePublishFailed: true });
+  });
+
+  it('deactivates an announcement through the M08 API', async () => {
+    mockPatch.mockResolvedValueOnce({
+      data: undefined,
+      headers: { 'x-m08-realtime-status': 'publish-failed' },
+    } as never);
+
+    await expect(deactivateAnnouncement(41)).resolves.toBe(true);
+    expect(mockPatch).toHaveBeenCalledWith('/m08/announcements/41/deactivate');
   });
 });

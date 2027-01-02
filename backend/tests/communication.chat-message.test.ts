@@ -7,12 +7,14 @@ import {
 import {
   ChatRoomClosedError,
   ChatRoomNotFoundError,
+  ChatAccessDeniedError,
 } from '../src/modules/communication/communication.service';
 import {
   CommunicationReferenceNotFoundError,
   InvalidChatHistoryQueryError,
   InvalidChatMessageError,
 } from '../src/modules/communication/communication.validation';
+import { userCanAccessDisasterChat } from '../src/modules/communication/communication.repository';
 
 jest.mock('../src/config/db', () => ({
   ...jest.requireActual('../src/config/db'),
@@ -20,6 +22,7 @@ jest.mock('../src/config/db', () => ({
 }));
 
 const mockExecuteDatabaseQuery = jest.mocked(executeDatabaseQuery);
+const emergencyTeamActor = { userId: 8, role: 'Emergency_Team' as const };
 
 function createDbRow(values: Record<string, string | number | Date | null>): RowDataPacket {
   return {
@@ -68,6 +71,8 @@ function queueExistingSenderAndOpenRoom(): void {
   mockExecuteDatabaseQuery
     .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
     .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+    .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
+    .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
     .mockResolvedValueOnce([roomRow()]);
 }
 
@@ -83,7 +88,7 @@ describe('M08 chat message send and history', () => {
       .mockResolvedValueOnce([messageRow(71, 'Emergency team is on the way.')]);
 
     await expect(
-      sendDisasterChatMessage(27, 8, '  Emergency team is on the way.  '),
+      sendDisasterChatMessage(27, emergencyTeamActor, '  Emergency team is on the way.  '),
     ).resolves.toEqual({
       dcId: 71,
       dciId: 15,
@@ -92,19 +97,19 @@ describe('M08 chat message send and history', () => {
       message: 'Emergency team is on the way.',
     });
 
-    expect(mockExecuteDatabaseQuery.mock.calls[3][0]).toBe(
+    expect(mockExecuteDatabaseQuery.mock.calls[5][0]).toBe(
       'INSERT INTO disaster_chat (DCI_ID, SentBy, Message) VALUES (?, ?, ?)',
     );
-    expect(mockExecuteDatabaseQuery.mock.calls[3][1]).toEqual([
+    expect(mockExecuteDatabaseQuery.mock.calls[5][1]).toEqual([
       15,
       8,
       'Emergency team is on the way.',
     ]);
-    expect(mockExecuteDatabaseQuery.mock.calls[4][1]).toEqual([71]);
+    expect(mockExecuteDatabaseQuery.mock.calls[6][1]).toEqual([71]);
   });
 
   it('rejects whitespace-only messages before any database operation', async () => {
-    await expect(sendDisasterChatMessage(27, 8, ' \t \n ')).rejects.toBeInstanceOf(
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, ' \t \n ')).rejects.toBeInstanceOf(
       InvalidChatMessageError,
     );
     expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
@@ -117,19 +122,19 @@ describe('M08 chat message send and history', () => {
       .mockResolvedValueOnce(createInsertResult())
       .mockResolvedValueOnce([messageRow(71, message)]);
 
-    await expect(sendDisasterChatMessage(27, 8, message)).resolves.toMatchObject({ message });
-    expect(mockExecuteDatabaseQuery.mock.calls[3][1]).toEqual([15, 8, message]);
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, message)).resolves.toMatchObject({ message });
+    expect(mockExecuteDatabaseQuery.mock.calls[5][1]).toEqual([15, 8, message]);
   });
 
   it('rejects messages above the documented maximum before any database operation', async () => {
-    await expect(sendDisasterChatMessage(27, 8, 'x'.repeat(2001))).rejects.toBeInstanceOf(
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, 'x'.repeat(2001))).rejects.toBeInstanceOf(
       InvalidChatMessageError,
     );
     expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
   });
 
   it('rejects non-string message content before any database operation', async () => {
-    await expect(sendDisasterChatMessage(27, 8, { text: 'not a string' })).rejects.toBeInstanceOf(
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, { text: 'not a string' })).rejects.toBeInstanceOf(
       InvalidChatMessageError,
     );
     expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
@@ -138,7 +143,9 @@ describe('M08 chat message send and history', () => {
   it('rejects a missing sender before room creation or message insertion', async () => {
     mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
 
-    await expect(sendDisasterChatMessage(27, 404, 'hello')).rejects.toBeInstanceOf(
+    await expect(
+      sendDisasterChatMessage(27, { userId: 404, role: 'Emergency_Team' }, 'hello'),
+    ).rejects.toBeInstanceOf(
       CommunicationReferenceNotFoundError,
     );
     expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(1);
@@ -150,7 +157,9 @@ describe('M08 chat message send and history', () => {
   it('rejects a missing history reader before loading room messages', async () => {
     mockExecuteDatabaseQuery.mockResolvedValueOnce([]);
 
-    await expect(readDisasterChatHistory(27, 404)).rejects.toBeInstanceOf(
+    await expect(
+      readDisasterChatHistory(27, { userId: 404, role: 'Emergency_Team' }),
+    ).rejects.toBeInstanceOf(
       CommunicationReferenceNotFoundError,
     );
     expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(1);
@@ -161,7 +170,7 @@ describe('M08 chat message send and history', () => {
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([]);
 
-    await expect(sendDisasterChatMessage(404, 8, 'hello')).rejects.toBeInstanceOf(
+    await expect(sendDisasterChatMessage(404, emergencyTeamActor, 'hello')).rejects.toBeInstanceOf(
       CommunicationReferenceNotFoundError,
     );
     expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(2);
@@ -174,19 +183,21 @@ describe('M08 chat message send and history', () => {
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
+      .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(createInsertResult(15))
       .mockResolvedValueOnce([roomRow()])
       .mockResolvedValueOnce(createInsertResult(71))
       .mockResolvedValueOnce([messageRow(71, 'hello')]);
 
-    await expect(sendDisasterChatMessage(27, 8, 'hello')).resolves.toMatchObject({
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, 'hello')).resolves.toMatchObject({
       dcId: 71,
       dciId: 15,
       message: 'hello',
     });
-    expect(mockExecuteDatabaseQuery.mock.calls[3][0]).toContain('INSERT INTO disaster_chat_info');
-    expect(mockExecuteDatabaseQuery.mock.calls[5][0]).toBe(
+    expect(mockExecuteDatabaseQuery.mock.calls[5][0]).toContain('INSERT INTO disaster_chat_info');
+    expect(mockExecuteDatabaseQuery.mock.calls[7][0]).toBe(
       'INSERT INTO disaster_chat (DCI_ID, SentBy, Message) VALUES (?, ?, ?)',
     );
   });
@@ -195,12 +206,14 @@ describe('M08 chat message send and history', () => {
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
+      .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
       .mockResolvedValueOnce([roomRow(new Date('2026-01-01T11:00:00.000Z'))]);
 
-    await expect(sendDisasterChatMessage(27, 8, 'hello')).rejects.toBeInstanceOf(
+    await expect(sendDisasterChatMessage(27, emergencyTeamActor, 'hello')).rejects.toBeInstanceOf(
       ChatRoomClosedError,
     );
-    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(3);
+    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(5);
     expect(mockExecuteDatabaseQuery.mock.calls.every(([sql]) => !sql.startsWith('INSERT'))).toBe(
       true,
     );
@@ -210,6 +223,7 @@ describe('M08 chat message send and history', () => {
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
       .mockResolvedValueOnce([roomRow()])
       .mockResolvedValueOnce([
         messageRow(11, 'first', new Date('2026-01-01T10:01:00.000Z')),
@@ -217,7 +231,7 @@ describe('M08 chat message send and history', () => {
         messageRow(13, 'third', new Date('2026-01-01T10:03:00.000Z')),
       ]);
 
-    await expect(readDisasterChatHistory(27, 8, { limit: '2' })).resolves.toEqual({
+    await expect(readDisasterChatHistory(27, emergencyTeamActor, { limit: '2' })).resolves.toEqual({
       items: [
         {
           dcId: 11,
@@ -236,36 +250,38 @@ describe('M08 chat message send and history', () => {
       ],
       pagination: { nextCursor: 12, hasMore: true },
     });
-    expect(mockExecuteDatabaseQuery.mock.calls[3][0]).toContain(
+    expect(mockExecuteDatabaseQuery.mock.calls[4][0]).toContain(
       'ORDER BY SentAt ASC, DC_ID ASC LIMIT ?',
     );
-    expect(mockExecuteDatabaseQuery.mock.calls[3][1]).toEqual([15, 0, 3]);
+    expect(mockExecuteDatabaseQuery.mock.calls[4][1]).toEqual([15, 0, 3]);
   });
 
   it('uses the cursor and avoids duplicate messages on the next history page', async () => {
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
       .mockResolvedValueOnce([roomRow()])
       .mockResolvedValueOnce([messageRow(13, 'third', new Date('2026-01-01T10:03:00.000Z'))]);
 
     await expect(
-      readDisasterChatHistory(27, 8, { limit: '2', cursor: '12' }),
+      readDisasterChatHistory(27, emergencyTeamActor, { limit: '2', cursor: '12' }),
     ).resolves.toMatchObject({
       items: [{ dcId: 13, message: 'third' }],
       pagination: { nextCursor: null, hasMore: false },
     });
-    expect(mockExecuteDatabaseQuery.mock.calls[3][1]).toEqual([15, 12, 3]);
+    expect(mockExecuteDatabaseQuery.mock.calls[4][1]).toEqual([15, 12, 3]);
   });
 
   it('returns 404 history when the room has not been started', async () => {
     mockExecuteDatabaseQuery
       .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
       .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([createDbRow({ IN_ID: 91 })])
       .mockResolvedValueOnce([]);
 
-    await expect(readDisasterChatHistory(27, 8)).rejects.toBeInstanceOf(ChatRoomNotFoundError);
-    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(3);
+    await expect(readDisasterChatHistory(27, emergencyTeamActor)).rejects.toBeInstanceOf(ChatRoomNotFoundError);
+    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -274,9 +290,46 @@ describe('M08 chat message send and history', () => {
     ['limit above maximum', { limit: '101' }],
     ['invalid cursor', { cursor: '-1' }],
   ])('rejects %s before querying history', async (_name, query) => {
-    await expect(readDisasterChatHistory(27, 8, query)).rejects.toBeInstanceOf(
+    await expect(readDisasterChatHistory(27, emergencyTeamActor, query)).rejects.toBeInstanceOf(
       InvalidChatHistoryQueryError,
     );
+    expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
+  });
+
+  it('denies a user without a role-appropriate disaster assignment before creating a room', async () => {
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createDbRow({ U_ID: 8 })])
+      .mockResolvedValueOnce([createDbRow({ DI_ID: 27 })])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      sendDisasterChatMessage(27, emergencyTeamActor, 'hello'),
+    ).rejects.toBeInstanceOf(ChatAccessDeniedError);
+    expect(mockExecuteDatabaseQuery).toHaveBeenCalledTimes(3);
+    expect(mockExecuteDatabaseQuery.mock.calls.every(([sql]) => !sql.startsWith('INSERT'))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['Civilian', 'i.RecordedBy = ?', [27, 8]],
+    ['Government_Officer', 'assigned_user.AuthorityTypeID = actor.AuthorityTypeID', [8, 27]],
+    ['Emergency_Team', 'team.AllocatedTo = ?', [27, 8]],
+  ] as const)('uses the existing %s ownership/assignment boundary for chat access', async (
+    role,
+    rule,
+    values,
+  ) => {
+    mockExecuteDatabaseQuery.mockResolvedValueOnce([createDbRow({ IN_ID: 91 })]);
+
+    await expect(userCanAccessDisasterChat(8, role, 27)).resolves.toBe(true);
+
+    expect(mockExecuteDatabaseQuery.mock.calls[0][0]).toContain(rule);
+    expect(mockExecuteDatabaseQuery.mock.calls[0][1]).toEqual(values);
+  });
+
+  it('grants administrators disaster chat access without a redundant assignment lookup', async () => {
+    await expect(userCanAccessDisasterChat(8, 'Administrator', 27)).resolves.toBe(true);
     expect(mockExecuteDatabaseQuery).not.toHaveBeenCalled();
   });
 });

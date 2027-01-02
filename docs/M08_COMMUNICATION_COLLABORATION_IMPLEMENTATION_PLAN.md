@@ -1815,3 +1815,66 @@ M08 is complete only when:
 - Focused tests pass for every stage.
 - Full backend/frontend lint, build/type-check, and test suites pass.
 - The implementation is reviewed for credentials, tokens, SQL safety, and database impact.
+
+## 13. Current M08 Status and Final Verification
+
+This section supersedes earlier stage execution records where they describe an
+older implementation state. M08 behavior is implemented and its automated
+backend/frontend checks pass. The live database connectivity check passes, but
+the database's M08 schema was not verified because the read-only metadata query
+timed out. No database rows or schema were changed during this final pass.
+
+### Implemented
+
+- M08 HTTP routes use shared bearer-token authentication and derive the actor
+  from trusted request identity; clients cannot choose the sender or device
+  owner.
+- Chat room lookup, history, send, and Socket.IO join enforce the existing
+  project boundaries: administrators can access all disasters; emergency-team
+  users need a team assignment; government officers need an incident assigned
+  to their authority; civilians need a linked report of their own.
+- Announcement and notification administration is administrator-only.
+  Announcement read receipts use the existing table; notification read and
+  delivery status remains explicitly untracked.
+- Socket.IO authenticates active accounts and derives user rooms server-side.
+  Browser origins use the configured allowlist.
+- Chat, announcements, and role-audience notifications have HTTP APIs and
+  realtime events. Notification audiences are stored transactionally with
+  their notifications. HTTP remains the source of truth for catch-up.
+- A post-commit Socket.IO publish failure is logged and marked with
+  `X-M08-Realtime-Status: publish-failed`; frontend callers keep the committed
+  result and receive a refresh/catch-up warning rather than retrying the write.
+- The frontend supports role-aware announcement controls, read feedback,
+  cursor-based history/list paging, reconnect catch-up, and the existing
+  Module 7 emergency push-registration flow. M08 does not expose raw device
+  tokens.
+- The missing `@react-native/jest-preset` peer dependency was added at the
+  React Native 0.88.2-compatible version so the configured Expo Jest tests run.
+
+### Final Verification
+
+- `npm --prefix backend test -- --runInBand` — passed, 40 suites / 362 tests.
+- `npm --prefix backend run build` — passed.
+- `npm --prefix backend run lint` — passed.
+- `npm --prefix frontend test -- --runInBand` — passed, 15 suites / 79 tests.
+- `Set-Location .\frontend; npx tsc --noEmit` — passed.
+- `npm --prefix frontend run lint` — passed.
+- `Set-Location .\frontend; npx expo export --platform web` — passed.
+- `npm --prefix backend run test:db-live` — passed; read-only connectivity only.
+- `git diff --check` — passed.
+
+### Remaining Sign-off
+
+| Priority | Work item | Status / acceptance criteria |
+| --- | --- | --- |
+| P1 - database contract | Independently verify the M08 table, column, index, foreign-key, and enum contract against the configured database. | Pending: the read-only metadata query timed out even though the repository's connectivity check passed. Retry against a controlled test database or approved read-only connection. Do not write to the live/shared database or run migrations. |
+| P2 - manual runtime | Exercise role-specific chat, announcement, notification, and push-registration flows in an Expo client/browser using test accounts. | Automated tests and web export passed; a manual interactive browser/device session was not performed. |
+
+### Project Rules Applied
+
+Chat authorization follows existing Module 5/7 role, authority, assignment, and
+civilian report-ownership boundaries. M08 remains in-app/Socket.IO delivery,
+while Firebase push remains in the existing emergency-alert flow. Notification
+audiences remain role-based, and per-user notification read/delivery state stays
+untracked. No shared schema or live-data changes were made. Work remains on
+`tharidi`; no commit or push was made.

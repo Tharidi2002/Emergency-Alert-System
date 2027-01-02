@@ -7,6 +7,8 @@ const HISTORY_POLL_INTERVAL_MS = 5000;
 export interface ChatRealtimeOptions {
   disasterId: number;
   accessToken: string;
+  initialCursor?: number | null;
+  initialMessageIds?: number[];
   onMessage: (message: ChatMessageResponse) => void;
   onError: (error: Error) => void;
   fetchHistory?: (cursor: number | null) => Promise<PaginatedResponse<ChatMessageResponse>>;
@@ -46,7 +48,9 @@ export function connectToDisasterChat(options: ChatRealtimeOptions): () => void 
     auth: { accessToken: options.accessToken },
   });
   const seenMessageIds = new Set<number>();
-  let latestMessageId = 0;
+  options.initialMessageIds?.forEach((messageId) => seenMessageIds.add(messageId));
+  let latestMessageId = options.initialCursor ?? 0;
+  let historyCursor = latestMessageId;
   let pollingInProgress = false;
 
   const deliverOnce = (message: ChatMessageResponse): void => {
@@ -64,7 +68,9 @@ export function connectToDisasterChat(options: ChatRealtimeOptions): () => void 
     socket.emit('chat:join', { diId: disasterId }, (result: { ok: boolean }) => {
       if (!result.ok) {
         onError(new Error('Unable to join this disaster chat room.'));
+        return;
       }
+      void pollHistory(true);
     });
   };
 
@@ -76,26 +82,30 @@ export function connectToDisasterChat(options: ChatRealtimeOptions): () => void 
     onError(error);
   };
 
-  const pollHistory = async (): Promise<void> => {
-    if (socket.connected || pollingInProgress) {
+  const pollHistory = async (afterReconnect = false): Promise<void> => {
+    if ((!afterReconnect && socket.connected) || pollingInProgress) {
       return;
     }
 
     pollingInProgress = true;
     try {
-      let cursor: number | null = latestMessageId > 0 ? latestMessageId : null;
+      let cursor: number | null = historyCursor > 0 ? historyCursor : null;
       let hasMore = true;
 
       while (hasMore) {
         const page = await fetchHistory(cursor);
         page.items.forEach(deliverOnce);
+        if (page.items.length > 0) {
+          historyCursor = Math.max(historyCursor, page.items[page.items.length - 1].dcId);
+        }
         hasMore = page.pagination.hasMore;
 
         const nextCursor = page.pagination.nextCursor;
         if (hasMore && (nextCursor === null || (cursor !== null && nextCursor <= cursor))) {
           throw new Error('Chat history response has an invalid next cursor.');
         }
-        cursor = nextCursor ?? (latestMessageId || null);
+        if (nextCursor !== null) historyCursor = Math.max(historyCursor, nextCursor);
+        cursor = nextCursor ?? (historyCursor || null);
       }
     } catch (error) {
       onError(error instanceof Error ? error : new Error('Chat history polling failed.'));

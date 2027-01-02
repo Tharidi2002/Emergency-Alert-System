@@ -2,12 +2,14 @@ import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import type { RowDataPacket } from 'mysql2/promise';
 import { executeDatabaseQuery } from '../src/config/db';
+import { env } from '../src/config/env';
 import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
 import { createActiveTestUser, createTestAccessToken } from './helpers/authentication';
 import {
   attachCommunicationSocket,
   closeCommunicationSocket,
   publishAnnouncement,
+  publishAnnouncementDeactivated,
   publishChatMessage,
   publishNotification,
 } from '../src/modules/communication/communication.socket';
@@ -40,6 +42,7 @@ jest.mock('socket.io', () => ({
 const mockExecuteDatabaseQuery = jest.mocked(executeDatabaseQuery);
 const mockFindActiveUserById = jest.mocked(findActiveUserById);
 const mockServerConstructor = jest.mocked(Server);
+const originalSocketCorsOrigins = env.SOCKET_CORS_ORIGINS;
 
 interface FakeIoServer {
   use: jest.Mock;
@@ -92,6 +95,31 @@ describe('M08 Socket.IO communication server', () => {
     mockExecuteDatabaseQuery.mockReset();
     mockFindActiveUserById.mockReset();
     mockServerConstructor.mockClear();
+    env.SOCKET_CORS_ORIGINS = originalSocketCorsOrigins;
+  });
+
+  it('allows configured browser origins and originless native clients only', () => {
+    env.SOCKET_CORS_ORIGINS = ['https://app.example'];
+    attachCommunicationSocket(createServer());
+    const options = mockServerConstructor.mock.calls[0][1] as unknown as {
+      cors: {
+        origin: (
+          origin: string | undefined,
+          callback: (error: Error | null, allow?: boolean) => void,
+        ) => void;
+      };
+    };
+    const configured = jest.fn();
+    const native = jest.fn();
+    const rejected = jest.fn();
+
+    options.cors.origin('https://app.example', configured);
+    options.cors.origin(undefined, native);
+    options.cors.origin('https://untrusted.example', rejected);
+
+    expect(configured).toHaveBeenCalledWith(null, true);
+    expect(native).toHaveBeenCalledWith(null, true);
+    expect(rejected).toHaveBeenCalledWith(new Error('Socket.IO origin is not allowed.'));
   });
 
   it('authenticates the verified bearer token against the active user account', async () => {
@@ -174,6 +202,8 @@ describe('M08 Socket.IO communication server', () => {
       ]);
     attachCommunicationSocket(createServer());
     const { socket, callbacks } = createFakeSocket();
+    socket.data.userId = 7;
+    socket.data.role = 'Administrator';
     getConnectionHandler(getFakeIo())(socket);
     const acknowledge = jest.fn();
 
@@ -201,6 +231,27 @@ describe('M08 Socket.IO communication server', () => {
       error: 'Unable to join this disaster chat room.',
     });
     expect(socket.join).not.toHaveBeenCalled();
+  });
+
+  it('rejects a responder who is not assigned to the requested disaster', async () => {
+    mockExecuteDatabaseQuery
+      .mockResolvedValueOnce([createDbRow({ DI_ID: 5 })])
+      .mockResolvedValueOnce([]);
+    attachCommunicationSocket(createServer());
+    const { socket, callbacks } = createFakeSocket();
+    socket.data.userId = 7;
+    socket.data.role = 'Emergency_Team';
+    getConnectionHandler(getFakeIo())(socket);
+
+    const completed = new Promise<unknown>((resolve) => {
+      callbacks['chat:join']({ diId: 5 }, resolve);
+    });
+
+    await expect(completed).resolves.toEqual({
+      ok: false,
+      error: 'Unable to join this disaster chat room.',
+    });
+    expect(socket.join).not.toHaveBeenCalledWith('disaster:5');
   });
 
   it('leaves only the room derived from a validated disaster ID', async () => {
@@ -275,6 +326,15 @@ describe('M08 Socket.IO communication server', () => {
     publishAnnouncement(announcement);
 
     expect(fakeIo.emit).toHaveBeenCalledWith('announcement:new', announcement);
+  });
+
+  it('broadcasts announcement deactivation so connected clients can remove it', () => {
+    attachCommunicationSocket(createServer());
+    const fakeIo = getFakeIo();
+
+    publishAnnouncementDeactivated(41);
+
+    expect(fakeIo.emit).toHaveBeenCalledWith('announcement:deactivated', { anId: 41 });
   });
 
   it('does not emit a notification event after recipient lookup fails', async () => {

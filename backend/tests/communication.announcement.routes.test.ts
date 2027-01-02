@@ -3,6 +3,11 @@ import { app } from '../src/app';
 import { closeDatabase } from '../src/config/db';
 import { env } from '../src/config/env';
 import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
+import {
+  publishAnnouncement,
+  publishAnnouncementDeactivated,
+  publishNotification,
+} from '../src/modules/communication/communication.socket';
 import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
 import {
   countUnreadAnnouncements,
@@ -20,6 +25,7 @@ jest.mock('../src/config/db', () => ({
 
 jest.mock('../src/modules/communication/communication.socket', () => ({
   publishAnnouncement: jest.fn(),
+  publishAnnouncementDeactivated: jest.fn(),
   publishChatMessage: jest.fn(),
   publishNotification: jest.fn(),
 }));
@@ -42,6 +48,9 @@ jest.mock('../src/modules/module07/auth/auth.repository', () => ({
 }));
 
 const mockFindActiveUserById = jest.mocked(findActiveUserById);
+const mockPublishAnnouncement = jest.mocked(publishAnnouncement);
+const mockPublishAnnouncementDeactivated = jest.mocked(publishAnnouncementDeactivated);
+const mockPublishNotification = jest.mocked(publishNotification);
 const mockCreateAnnouncement = jest.mocked(createAnnouncement);
 const mockCreateNotification = jest.mocked(createNotification);
 const mockListActiveAnnouncements = jest.mocked(listActiveAnnouncements);
@@ -116,6 +125,23 @@ describe('M08 announcement HTTP routes', () => {
     });
   });
 
+  it('reports announcement publish failure without changing the committed create result', async () => {
+    mockPublishAnnouncement.mockImplementationOnce(() => {
+      throw new Error('socket unavailable');
+    });
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/announcements')
+      .set(withTestBearerToken())
+      .send({ title: 'Emergency update', message: announcement.message });
+
+    expect(response.status).toBe(201);
+    expect(response.headers['x-m08-realtime-status']).toBe('publish-failed');
+    expect(response.body).toEqual(announcement);
+    expect(errorLog.mock.calls.flat().join(' ')).not.toContain(announcement.message);
+  });
+
   it('requires a bearer token for announcement writes', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -173,6 +199,22 @@ describe('M08 announcement HTTP routes', () => {
     expect(response.status).toBe(204);
     expect(response.text).toBe('');
     expect(mockDeactivateAnnouncement).toHaveBeenCalledWith(7, '41');
+  });
+
+  it('reports deactivation publish failure without changing the committed response', async () => {
+    mockPublishAnnouncementDeactivated.mockImplementationOnce(() => {
+      throw new Error('socket unavailable');
+    });
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .patch('/api/m08/announcements/41/deactivate')
+      .set(withTestBearerToken());
+
+    expect(response.status).toBe(204);
+    expect(response.headers['x-m08-realtime-status']).toBe('publish-failed');
+    expect(mockDeactivateAnnouncement).toHaveBeenCalledWith(7, '41');
+    expect(errorLog.mock.calls.flat().join(' ')).not.toContain('socket unavailable');
   });
 
   it('marks an announcement read using the authenticated identity, not the body user ID', async () => {
@@ -242,6 +284,26 @@ describe('M08 announcement HTTP routes', () => {
     expect(response.status).toBe(201);
     expect(response.body).toEqual(notification);
     expect(mockCreateNotification).toHaveBeenCalledWith(7, body);
+  });
+
+  it('reports notification publish failure without misreporting the committed notification', async () => {
+    mockPublishNotification.mockRejectedValueOnce(new Error('socket unavailable'));
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const response = await request(app)
+      .post('/api/m08/notifications')
+      .set(withTestBearerToken())
+      .send({
+        message: notification.message,
+        event: notification.event,
+        anId: notification.anId,
+        audiences: notification.audiences,
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.headers['x-m08-realtime-status']).toBe('publish-failed');
+    expect(response.body).toEqual(notification);
+    expect(errorLog.mock.calls.flat().join(' ')).not.toContain(notification.message);
   });
 
   it('requires a bearer token for notification creation', async () => {
