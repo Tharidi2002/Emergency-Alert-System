@@ -126,6 +126,11 @@ export async function getStoredSession(): Promise<UserSession | null> {
   }
 }
 
+// Socket.IO uses the same stored bearer token as Axios without reading user identity from UI input.
+export async function getStoredAccessToken(): Promise<string | null> {
+  return AsyncStorage.getItem(ACCESS_TOKEN_KEY);
+}
+
 export async function clearStoredSession(): Promise<void> {
   await AsyncStorage.multiRemove([ACCESS_TOKEN_KEY, SESSION_KEY]);
 }

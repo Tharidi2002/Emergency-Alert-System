@@ -113,12 +113,13 @@ it.each<[UserRole, string[]]>([
       'report-incident',
       'status-monitoring',
       'reports-analytics',
+      'communication',
       'location',
     ],
   ],
-  ['Civilian', ['report-incident', 'status-monitoring', 'emergency-locations', 'location', 'profile']],
-  ['Government_Officer', ['status-monitoring', 'reports-analytics', 'response-team-locations', 'location']],
-  ['Emergency_Team', ['status-monitoring', 'location']],
+  ['Civilian', ['report-incident', 'status-monitoring', 'emergency-locations', 'communication', 'location', 'profile']],
+  ['Government_Officer', ['status-monitoring', 'reports-analytics', 'response-team-locations', 'communication', 'location']],
+  ['Emergency_Team', ['status-monitoring', 'communication', 'location']],
 ])('gives %s only their own menu', (role, keys) => {
   expect(getMenu(role).map(({ key }) => key)).toEqual(['dashboard', ...keys]);
 });

@@ -20,6 +20,7 @@ export type MenuKey =
   | 'reports-analytics'
   | 'emergency-locations'
   | 'response-team-locations'
+  | 'communication'
   | 'location'
   | 'profile';
 
@@ -91,6 +92,13 @@ const MENU: MenuItem[] = [
     label: 'Response team map',
     icon: require('../../assets/icons/users.png'),
     roles: ['Government_Officer'],
+  },
+  // Module 8: chat, announcements, and emergency notifications.
+  {
+    key: 'communication',
+    label: 'Communication',
+    icon: require('../../assets/icons/message-square.png'),
+    roles: EVERYONE,
   },
   {
     key: 'location',

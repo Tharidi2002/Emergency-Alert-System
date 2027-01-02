@@ -23,6 +23,26 @@ function parseBoolean(name: string, value: string | undefined, fallback: boolean
   throw new Error(`${name} must be either "true" or "false".`);
 }
 
+function parseOriginList(
+  name: string,
+  value: string | undefined,
+  fallback: string[],
+): string[] {
+  const entries = value === undefined || value.trim() === '' ? fallback : value.split(',');
+  return [...new Set(entries.map((entry) => {
+    let url: URL;
+    try {
+      url = new URL(entry.trim());
+    } catch {
+      throw new Error(`${name} must contain valid HTTP(S) origins.`);
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error(`${name} must contain valid HTTP(S) origins.`);
+    }
+    return url.origin;
+  }))];
+}
+
 const nodeEnv = process.env.NODE_ENV || 'development';
 if (!['development', 'test', 'production'].includes(nodeEnv)) {
   throw new Error('NODE_ENV must be development, test, or production.');
@@ -43,6 +63,11 @@ export const env = {
     'AUTH_TOKEN_TTL_SECONDS',
     process.env.AUTH_TOKEN_TTL_SECONDS,
     3600,
+  ),
+  SOCKET_CORS_ORIGINS: parseOriginList(
+    'SOCKET_CORS_ORIGINS',
+    process.env.SOCKET_CORS_ORIGINS,
+    nodeEnv === 'production' ? [] : ['http://localhost:8081', 'http://localhost:19006'],
   ),
   AUDIT_DB_HOST: process.env.AUDIT_DB_HOST || process.env.DB_HOST || 'localhost',
   AUDIT_DB_PORT: parseInteger(

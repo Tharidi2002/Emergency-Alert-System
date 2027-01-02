@@ -1,4 +1,5 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
+import { communicationRouter } from '../modules/communication/communication.routes';
 import { civilianRouter } from '../modules/emergency-alerts/civilian.routes';
 import { healthRouter } from '../modules/health/health.routes';
 import { incidentRouter } from '../modules/incidents/incident.routes';
@@ -24,6 +25,8 @@ apiRouter.use('/profile', profileRouter);
 apiRouter.use('/account', accountRouter);
 apiRouter.use('/location', locationRouter);
 apiRouter.use('/notifications', notificationsRouter);
+// Keep Communication and Collaboration endpoints grouped under /api/m08.
+apiRouter.use('/m08', communicationRouter);
 apiRouter.use('/status', statusRouter);
 apiRouter.use('/reports', reportsRouter);
 

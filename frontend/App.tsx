@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
-
+import { CommunicationScreen } from './src/screens/CommunicationScreen';
 import { AlertPopup } from './src/components/AlertPopup';
 import { AppShell } from './src/components/layout/AppShell';
 import { MessageBox } from './src/components/MessageBox';
@@ -410,6 +410,8 @@ export default function App(): React.JSX.Element {
           return <ManageDisastersScreen />;
         case 'create-disaster':
           return <CreateDisasterScreen />;
+        case 'communication':
+          return <CommunicationScreen />;
 
         // Module 4: disaster status monitoring
         case 'status-monitoring':
