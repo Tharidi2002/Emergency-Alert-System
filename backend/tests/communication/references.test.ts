@@ -1,5 +1,5 @@
 import type { RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
+import { executeDatabaseQuery } from '../../src/config/db';
 import {
   announcementExists,
   chatRoomExists,
@@ -7,16 +7,16 @@ import {
   incidentExists,
   notificationExists,
   userExists,
-} from '../src/modules/communication/communication.repository';
+} from '../../src/modules/communication/communication.repository';
 import {
   CommunicationReferenceNotFoundError,
   InvalidReferenceIdError,
   parsePositiveId,
   requireExistingReference,
-} from '../src/modules/communication/communication.validation';
+} from '../../src/modules/communication/communication.validation';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

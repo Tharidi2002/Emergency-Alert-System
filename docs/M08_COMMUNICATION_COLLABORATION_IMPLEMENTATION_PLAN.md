@@ -1863,6 +1863,65 @@ timed out. No database rows or schema were changed during this final pass.
 - `npm --prefix backend run test:db-live` — passed; read-only connectivity only.
 - `git diff --check` — passed.
 
+### Communication Unit Test Organization
+
+- Communication backend unit and route suites are grouped in
+  `backend/tests/communication/`.
+- Communication frontend API, screen, realtime, and Socket.IO client suites
+  are grouped in `frontend/tests/communication/`.
+- Test filenames describe their specific concern without repeating the folder
+  name (for example `chat-message.test.ts` and `screen.test.tsx`).
+- Backend communication-only run:
+  `npm --prefix backend test -- --runInBand tests/communication` passed with
+  17 suites and 207 tests.
+- Frontend communication-only run:
+  `npm --prefix frontend test -- --runInBand tests/communication` passed with
+  4 suites and 26 tests.
+- The complete backend and frontend suites were rerun after organization and
+  pass: backend 40 suites / 362 tests; frontend 15 suites / 79 tests.
+
+### Live Database and Postman-Style HTTP Verification
+
+- JWT login passed for live marked accounts in all four roles:
+  `Civilian`, `Administrator`, `Government_Officer`, and `Emergency_Team`.
+- Missing bearer tokens and invalid JWT values return `401`.
+- Civilian report, government-officer, and emergency-team role routes passed
+  their role matrix samples. Civilian and emergency-team reporting routes
+  rejected unauthorized report/admin operations with `403`.
+- M08 chat:
+  - first civilian send for disaster `1` returns `201`;
+  - lazy room lookup and history then return `200`;
+  - civilian access to disaster `2` returns `403`;
+  - administrator access and lazy room creation for disaster `2` return `201/200`;
+  - government-officer and emergency-team access to disaster `1` return `200`.
+- M08 announcement create/list/read/deactivate:
+  - administrator create `201`;
+  - civilian read `200`;
+  - civilian create denied `403`;
+  - administrator deactivate `204`;
+  - marked read receipts and soft-deactivated rows were confirmed in the live DB.
+- M08 notification and device:
+  - administrator role/`All` notification create `201`;
+  - civilian notification creation denied `403`;
+  - civilian device registration `201`;
+  - device deactivation `204`;
+  - device response omitted the raw token.
+- Full-project samples:
+  - profile update `200`;
+  - incident and disaster create/edit `201/200`;
+  - status type create/disable `201/200`;
+  - officer and admin reports `200`;
+  - civilian/team report access denied `403`;
+  - location consent/update and team-location read-back passed after consent;
+  - audit and operations role checks passed.
+- Live marked disaster `DI_ID=1` initially lacked live alert location/radius
+  data and correctly exposed that configuration gap as `409`. It was given only
+  test location/radius data for a marked test row; no schema or migration
+  change was made. Nearby-civilian retest then passed `200`.
+- Live test data was marked with `M08 LIVE TEST 20270102` names or role-specific
+  `M08LIVE_20270102_*` usernames. Test passwords, JWT access tokens, database
+  passwords, and device tokens are not stored in this document or in source.
+
 ### Remaining Sign-off
 
 | Priority | Work item | Status / acceptance criteria |

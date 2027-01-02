@@ -2,12 +2,12 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import {
   runDatabaseTransaction,
   withDatabaseTransaction,
-} from '../src/config/db';
-import { insertNotificationWithAudiences } from '../src/modules/communication/communication.repository';
-import { CommunicationRepositoryError } from '../src/modules/communication/communication.repository';
+} from '../../src/config/db';
+import { insertNotificationWithAudiences } from '../../src/modules/communication/communication.repository';
+import { CommunicationRepositoryError } from '../../src/modules/communication/communication.repository';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
   withDatabaseTransaction: jest.fn(),
 }));

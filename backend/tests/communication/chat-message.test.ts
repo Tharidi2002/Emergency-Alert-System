@@ -1,23 +1,23 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
+import { executeDatabaseQuery } from '../../src/config/db';
 import {
   sendDisasterChatMessage,
   readDisasterChatHistory,
-} from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.service';
 import {
   ChatRoomClosedError,
   ChatRoomNotFoundError,
   ChatAccessDeniedError,
-} from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.service';
 import {
   CommunicationReferenceNotFoundError,
   InvalidChatHistoryQueryError,
   InvalidChatMessageError,
-} from '../src/modules/communication/communication.validation';
-import { userCanAccessDisasterChat } from '../src/modules/communication/communication.repository';
+} from '../../src/modules/communication/communication.validation';
+import { userCanAccessDisasterChat } from '../../src/modules/communication/communication.repository';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

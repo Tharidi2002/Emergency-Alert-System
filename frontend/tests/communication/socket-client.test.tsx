@@ -4,15 +4,15 @@ import {
   connectToDisasterChat,
   fetchChatHistoryPage,
   getSocketServerUrl,
-} from '../src/services/chatRealtime';
-import { apiClient } from '../src/module07/services/api';
-import type { ChatMessageResponse, PaginatedResponse } from '../src/types/communication';
+} from '../../src/services/chatRealtime';
+import { apiClient } from '../../src/module07/services/api';
+import type { ChatMessageResponse, PaginatedResponse } from '../../src/types/communication';
 
 jest.mock('socket.io-client', () => ({
   io: jest.fn(),
 }));
 
-jest.mock('../src/module07/services/api', () => ({
+jest.mock('../../src/module07/services/api', () => ({
   apiClient: {
     defaults: { baseURL: 'http://localhost:5000/api' },
     get: jest.fn(),

@@ -4,7 +4,7 @@ import {
   executeParameterizedQuery,
   runDatabaseTransaction,
   type TransactionConnection,
-} from '../src/config/db';
+} from '../../src/config/db';
 import {
   CommunicationRepositoryError,
   mapAnnouncementReadRow,
@@ -14,15 +14,15 @@ import {
   mapDeviceRow,
   mapNotificationRow,
   queryCommunicationDatabase,
-} from '../src/modules/communication/communication.repository';
+} from '../../src/modules/communication/communication.repository';
 import {
   devicePlatforms,
   notificationAudiences,
   notificationEvents,
-} from '../src/modules/communication/communication.types';
+} from '../../src/modules/communication/communication.types';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

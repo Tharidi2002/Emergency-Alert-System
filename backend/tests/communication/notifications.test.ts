@@ -4,20 +4,20 @@ import {
   incidentExists,
   insertNotificationWithAudiences,
   userExists,
-} from '../src/modules/communication/communication.repository';
-import { createNotification as createNotificationService } from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.repository';
+import { createNotification as createNotificationService } from '../../src/modules/communication/communication.service';
 import {
   notificationAudiences,
   notificationEvents,
   type NotificationAudience,
   type NotificationEvent,
-} from '../src/modules/communication/communication.types';
+} from '../../src/modules/communication/communication.types';
 import {
   CommunicationReferenceNotFoundError,
   InvalidNotificationError,
-} from '../src/modules/communication/communication.validation';
+} from '../../src/modules/communication/communication.validation';
 
-jest.mock('../src/modules/communication/communication.repository', () => ({
+jest.mock('../../src/modules/communication/communication.repository', () => ({
   findChatRoomByDisasterId: jest.fn(),
   findChatRoomById: jest.fn(),
   disasterExists: jest.fn(),

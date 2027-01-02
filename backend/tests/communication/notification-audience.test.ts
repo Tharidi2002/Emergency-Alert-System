@@ -2,19 +2,19 @@ import {
   findNotificationUserRole,
   findNotificationsForAudience,
   userExists,
-} from '../src/modules/communication/communication.repository';
-import { listNotificationsForUser } from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.repository';
+import { listNotificationsForUser } from '../../src/modules/communication/communication.service';
 import {
   notificationAudiences,
   type NotificationResponse,
   type NotificationUserRole,
-} from '../src/modules/communication/communication.types';
+} from '../../src/modules/communication/communication.types';
 import {
   CommunicationReferenceNotFoundError,
   InvalidNotificationQueryError,
-} from '../src/modules/communication/communication.validation';
+} from '../../src/modules/communication/communication.validation';
 
-jest.mock('../src/modules/communication/communication.repository', () => ({
+jest.mock('../../src/modules/communication/communication.repository', () => ({
   findChatRoomByDisasterId: jest.fn(),
   findChatRoomById: jest.fn(),
   disasterExists: jest.fn(),

@@ -1,13 +1,13 @@
 import { io, type Socket } from 'socket.io-client';
-import { getAnnouncements, getNotifications } from '../src/services/communicationApi';
-import { connectToCommunicationRealtime } from '../src/services/communicationRealtime';
-import type { AnnouncementResponse, NotificationResponse } from '../src/types/communication';
+import { getAnnouncements, getNotifications } from '../../src/services/communicationApi';
+import { connectToCommunicationRealtime } from '../../src/services/communicationRealtime';
+import type { AnnouncementResponse, NotificationResponse } from '../../src/types/communication';
 
 jest.mock('socket.io-client', () => ({ io: jest.fn() }));
-jest.mock('../src/module07/services/api', () => ({
+jest.mock('../../src/module07/services/api', () => ({
   apiClient: { defaults: { baseURL: 'http://localhost:5000/api' } },
 }));
-jest.mock('../src/services/communicationApi', () => ({
+jest.mock('../../src/services/communicationApi', () => ({
   getAnnouncements: jest.fn(),
   getNotifications: jest.fn(),
 }));

@@ -1,10 +1,10 @@
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import type { RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
-import { env } from '../src/config/env';
-import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
-import { createActiveTestUser, createTestAccessToken } from './helpers/authentication';
+import { executeDatabaseQuery } from '../../src/config/db';
+import { env } from '../../src/config/env';
+import { findActiveUserById } from '../../src/modules/module07/auth/auth.repository';
+import { createActiveTestUser, createTestAccessToken } from '../helpers/authentication';
 import {
   attachCommunicationSocket,
   closeCommunicationSocket,
@@ -12,20 +12,20 @@ import {
   publishAnnouncementDeactivated,
   publishChatMessage,
   publishNotification,
-} from '../src/modules/communication/communication.socket';
+} from '../../src/modules/communication/communication.socket';
 import type {
   AnnouncementResponse,
   ChatMessageResponse,
   NotificationResponse,
-} from '../src/modules/communication/communication.types';
+} from '../../src/modules/communication/communication.types';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 
-jest.mock('../src/modules/module07/auth/auth.repository', () => ({
-  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+jest.mock('../../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../../src/modules/module07/auth/auth.repository'),
   findActiveUserById: jest.fn(),
 }));
 

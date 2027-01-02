@@ -1,14 +1,14 @@
 import type { RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
+import { executeDatabaseQuery } from '../../src/config/db';
 import {
   CommunicationRepositoryError,
   findNotificationRecipientIds,
   findNotificationUserRole,
   findNotificationsForAudience,
-} from '../src/modules/communication/communication.repository';
+} from '../../src/modules/communication/communication.repository';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

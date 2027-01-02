@@ -1,14 +1,14 @@
 import request from 'supertest';
-import { app } from '../src/app';
-import { closeDatabase } from '../src/config/db';
-import { env } from '../src/config/env';
-import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
+import { app } from '../../src/app';
+import { closeDatabase } from '../../src/config/db';
+import { env } from '../../src/config/env';
+import { findActiveUserById } from '../../src/modules/module07/auth/auth.repository';
 import {
   publishAnnouncement,
   publishAnnouncementDeactivated,
   publishNotification,
-} from '../src/modules/communication/communication.socket';
-import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
+} from '../../src/modules/communication/communication.socket';
+import { createActiveTestUser, withTestBearerToken } from '../helpers/authentication';
 import {
   countUnreadAnnouncements,
   createAnnouncement,
@@ -16,21 +16,21 @@ import {
   deactivateAnnouncement,
   listActiveAnnouncements,
   markAnnouncementRead,
-} from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.service';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   closeDatabase: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../src/modules/communication/communication.socket', () => ({
+jest.mock('../../src/modules/communication/communication.socket', () => ({
   publishAnnouncement: jest.fn(),
   publishAnnouncementDeactivated: jest.fn(),
   publishChatMessage: jest.fn(),
   publishNotification: jest.fn(),
 }));
 
-jest.mock('../src/modules/communication/communication.service', () => ({
+jest.mock('../../src/modules/communication/communication.service', () => ({
   readDisasterChatRoom: jest.fn(),
   readDisasterChatHistory: jest.fn(),
   sendDisasterChatMessage: jest.fn(),
@@ -42,8 +42,8 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   countUnreadAnnouncements: jest.fn(),
 }));
 
-jest.mock('../src/modules/module07/auth/auth.repository', () => ({
-  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+jest.mock('../../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../../src/modules/module07/auth/auth.repository'),
   findActiveUserById: jest.fn(),
 }));
 

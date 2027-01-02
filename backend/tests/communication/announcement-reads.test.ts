@@ -1,17 +1,17 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
+import { executeDatabaseQuery } from '../../src/config/db';
 import {
   countUnreadAnnouncements,
   markAnnouncementRead,
-} from '../src/modules/communication/communication.service';
+} from '../../src/modules/communication/communication.service';
 import {
   AnnouncementNotFoundError,
   AnnouncementUnavailableError,
   CommunicationReferenceNotFoundError,
-} from '../src/modules/communication/communication.validation';
+} from '../../src/modules/communication/communication.validation';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

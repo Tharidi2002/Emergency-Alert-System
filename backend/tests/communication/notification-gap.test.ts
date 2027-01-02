@@ -1,9 +1,9 @@
 import type { RowDataPacket } from 'mysql2/promise';
-import { executeDatabaseQuery } from '../src/config/db';
-import { listNotificationsForUser } from '../src/modules/communication/communication.service';
+import { executeDatabaseQuery } from '../../src/config/db';
+import { listNotificationsForUser } from '../../src/modules/communication/communication.service';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   executeDatabaseQuery: jest.fn(),
 }));
 

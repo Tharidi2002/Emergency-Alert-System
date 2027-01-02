@@ -1,23 +1,23 @@
 import request from 'supertest';
-import { app } from '../src/app';
-import { closeDatabase } from '../src/config/db';
-import { env } from '../src/config/env';
-import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
-import { listNotificationsForUser } from '../src/modules/communication/communication.service';
-import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
+import { app } from '../../src/app';
+import { closeDatabase } from '../../src/config/db';
+import { env } from '../../src/config/env';
+import { findActiveUserById } from '../../src/modules/module07/auth/auth.repository';
+import { listNotificationsForUser } from '../../src/modules/communication/communication.service';
+import { createActiveTestUser, withTestBearerToken } from '../helpers/authentication';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   closeDatabase: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../src/modules/communication/communication.socket', () => ({
+jest.mock('../../src/modules/communication/communication.socket', () => ({
   publishAnnouncement: jest.fn(),
   publishChatMessage: jest.fn(),
   publishNotification: jest.fn(),
 }));
 
-jest.mock('../src/modules/communication/communication.service', () => ({
+jest.mock('../../src/modules/communication/communication.service', () => ({
   createAnnouncement: jest.fn(),
   deactivateAnnouncement: jest.fn(),
   listActiveAnnouncements: jest.fn(),
@@ -30,8 +30,8 @@ jest.mock('../src/modules/communication/communication.service', () => ({
   sendDisasterChatMessage: jest.fn(),
 }));
 
-jest.mock('../src/modules/module07/auth/auth.repository', () => ({
-  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+jest.mock('../../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../../src/modules/module07/auth/auth.repository'),
   findActiveUserById: jest.fn(),
 }));
 

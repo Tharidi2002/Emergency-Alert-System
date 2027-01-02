@@ -1,19 +1,19 @@
 import request from 'supertest';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
-import { app } from '../src/app';
-import { closeDatabase, executeDatabaseQuery } from '../src/config/db';
-import { env } from '../src/config/env';
-import { findActiveUserById } from '../src/modules/module07/auth/auth.repository';
-import { createActiveTestUser, withTestBearerToken } from './helpers/authentication';
+import { app } from '../../src/app';
+import { closeDatabase, executeDatabaseQuery } from '../../src/config/db';
+import { env } from '../../src/config/env';
+import { findActiveUserById } from '../../src/modules/module07/auth/auth.repository';
+import { createActiveTestUser, withTestBearerToken } from '../helpers/authentication';
 
-jest.mock('../src/config/db', () => ({
-  ...jest.requireActual('../src/config/db'),
+jest.mock('../../src/config/db', () => ({
+  ...jest.requireActual('../../src/config/db'),
   closeDatabase: jest.fn().mockResolvedValue(undefined),
   executeDatabaseQuery: jest.fn(),
 }));
 
-jest.mock('../src/modules/module07/auth/auth.repository', () => ({
-  ...jest.requireActual('../src/modules/module07/auth/auth.repository'),
+jest.mock('../../src/modules/module07/auth/auth.repository', () => ({
+  ...jest.requireActual('../../src/modules/module07/auth/auth.repository'),
   findActiveUserById: jest.fn(),
 }));
 

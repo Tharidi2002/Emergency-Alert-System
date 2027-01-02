@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { CommunicationScreen } from '../src/screens/CommunicationScreen';
+import { CommunicationScreen } from '../../src/screens/CommunicationScreen';
 import {
   createAnnouncement,
   createNotification,
@@ -10,25 +10,25 @@ import {
   getNotifications,
   markAnnouncementRead,
   sendChatMessage,
-} from '../src/services/communicationApi';
-import { connectToDisasterChat } from '../src/services/chatRealtime';
-import { connectToCommunicationRealtime } from '../src/services/communicationRealtime';
+} from '../../src/services/communicationApi';
+import { connectToDisasterChat } from '../../src/services/chatRealtime';
+import { connectToCommunicationRealtime } from '../../src/services/communicationRealtime';
 
-jest.mock('../src/module07/services/api', () => ({
+jest.mock('../../src/module07/services/api', () => ({
   getStoredSession: jest.fn().mockResolvedValue({
     accessToken: 'test-access-token',
     user: { userId: 7, username: 'test-user', role: 'Civilian', authorityTypeId: null },
   }),
 }));
 
-jest.mock('../src/module07/services/notifications', () => ({
+jest.mock('../../src/module07/services/notifications', () => ({
   registerForEmergencyNotifications: jest.fn().mockResolvedValue(undefined),
 }));
-jest.mock('../src/services/communicationPush', () => ({
+jest.mock('../../src/services/communicationPush', () => ({
   setupEmergencyPushNotifications: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('../src/services/communicationApi', () => ({
+jest.mock('../../src/services/communicationApi', () => ({
   createAnnouncement: jest.fn(),
   createNotification: jest.fn(),
   deactivateAnnouncement: jest.fn(),
@@ -41,11 +41,11 @@ jest.mock('../src/services/communicationApi', () => ({
   registerDevice: jest.fn(),
 }));
 
-jest.mock('../src/services/chatRealtime', () => ({
+jest.mock('../../src/services/chatRealtime', () => ({
   connectToDisasterChat: jest.fn(),
 }));
 
-jest.mock('../src/services/communicationRealtime', () => ({
+jest.mock('../../src/services/communicationRealtime', () => ({
   connectToCommunicationRealtime: jest.fn(),
 }));
 
@@ -306,7 +306,7 @@ describe('M08 communication screen', () => {
   });
 
   it('shows announcement administration only to administrators and updates read state', async () => {
-    const { getStoredSession } = jest.requireMock('../src/module07/services/api') as {
+    const { getStoredSession } = jest.requireMock('../../src/module07/services/api') as {
       getStoredSession: jest.Mock;
     };
     getStoredSession.mockResolvedValueOnce({
@@ -393,13 +393,13 @@ describe('M08 communication screen', () => {
     fireEvent.press(enableButton);
     expect(await screen.findByText(/The app requested emergency push setup/)).toBeTruthy();
     const { setupEmergencyPushNotifications } = jest.requireMock(
-      '../src/services/communicationPush',
+      '../../src/services/communicationPush',
     ) as { setupEmergencyPushNotifications: jest.Mock };
     expect(setupEmergencyPushNotifications).toHaveBeenCalled();
   });
 
   it('allows administrators to create notifications for selected role audiences', async () => {
-    const { getStoredSession } = jest.requireMock('../src/module07/services/api') as {
+    const { getStoredSession } = jest.requireMock('../../src/module07/services/api') as {
       getStoredSession: jest.Mock;
     };
     getStoredSession.mockResolvedValueOnce({
